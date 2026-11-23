@@ -41,6 +41,7 @@ Leave a space private unless the user said strangers should see or change it. "F
 | a public page only they write | `read` | none |
 | a poll, quiz or sign-up strangers answer | `post` | invites for co-editors |
 | a public room anyone with the link writes in | `all` | the page URL |
+| material a group views for a while: a report, meeting notes | `none` | a `read` invite with uses and a ttl, see [Material that ends](#material-that-ends) |
 
 Where data goes is the other choice pages get wrong:
 
@@ -155,6 +156,43 @@ The server also serves a ready-made panel with invite links, QR codes, members, 
 ```
 
 The level for a new link sits next to its button. `access="read"` (or `"post"`) makes the panel start there, for pages whose links are mostly view-only. After `createSpace()`, call `el.showBackup()` to open it at the backup key step.
+
+### Material that ends
+
+A report or meeting page for a group: view-only, the link works for 7 days and 50 browsers, and a bad link says as little as possible. Set it up with the CLI, so the owner key isn't tied to one browser:
+
+```sh
+cubby new                                              # private space, prints its name
+cubby set SPACE/shared/report --ttl 7d - < report.json # the content, gone in 7 days
+cubby invite new SPACE --access read --uses 50 --ttl 7d --link https://example.com/r/
+```
+
+The page is a shell. Everything worth protecting is in the space:
+
+```html
+<!doctype html><meta charset="utf-8"><title>Report</title>
+<meta name="robots" content="noindex">
+<main id="app"></main>
+<script type="module">
+import { kv } from "https://cubby.example.com/kv.js"
+const app = document.getElementById("app")
+try {
+  const db = kv(new URLSearchParams(location.hash.slice(1)).get("space"))
+  const me = await db.open({ notice: false })
+  const report = me.can("read") && (await db.shared.get("report"))?.value
+  if (!report) throw 0
+  render(report)
+} catch { app.textContent = "This link isn't valid." }
+</script>
+```
+
+- Anything in the HTML or JS is public to whoever has the page URL. The invite guards only what's in the space.
+- `--access read`: invites give `all` unless told otherwise, and with `all` a guest could edit the report. Use `post` if guests answer something, and `db.to("owners")` if only owners should read the answers.
+- The invite's `--ttl` limits joining, not access. The content's `--ttl` ends it on a fixed date; `--access-ttl 7d` would end each guest's access 7 days after they joined instead. Writes the page makes should pass `ttl` too.
+- `--uses 50` counts browsers, not people: a phone and a laptop are two, a private window is one more and forgets its access when closed.
+- `notice: false` and one generic line for every failure, so a bad link doesn't say whether it was ever real.
+- Many guests behind one office IP share its per-IP limits, open watches included. A page that reads once, like this one, is fine.
+- `cubby drop SPACE` removes everything when you're done.
 
 ### Devices and backup keys
 
