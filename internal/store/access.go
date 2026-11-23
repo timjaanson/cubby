@@ -414,8 +414,8 @@ func (s *Store) Redeem(space, visitor, token string) (j Joined, err error) {
 			if tx.QueryRow(`SELECT 1 FROM grants WHERE visitor = ? AND source = ?`, visitor, source).Scan(&have) == nil {
 				source = "" // already redeemed: nothing to add
 			} else {
-				if inviteState(uses, until, revoked, now) != "active" {
-					return apierr.InviteInvalid
+				if st := inviteState(uses, until, revoked, now); st != "active" {
+					return apierr.InviteEnded(st)
 				}
 				// An invite works only while its minter could still mint it.
 				r, err := rightsTx(tx, by.String, now)
@@ -423,7 +423,7 @@ func (s *Store) Redeem(space, visitor, token string) (j Joined, err error) {
 					return err
 				}
 				if !r.CanInvite() || !r.CanGive(level) {
-					return apierr.InviteInvalid
+					return apierr.InviteEnded("revoked")
 				}
 				if grantFor.Valid {
 					u := now + grantFor.Int64

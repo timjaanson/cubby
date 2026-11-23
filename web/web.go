@@ -18,3 +18,6 @@ var KVJS = bytes.Replace(kvSource, []byte("__CUBBY_WORDS__"), []byte(strings.Joi
 
 //go:embed share.js
 var ShareJS []byte
+
+//go:embed ui.js
+var UIJS []byte

@@ -47,7 +47,7 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 | Route | Does |
 |---|---|
 | `GET /health` | `{"ok": true, "version"}` |
-| `GET /kv.js`, `/share.js` | the JS client and the share panel |
+| `GET /kv.js`, `/share.js`, `/ui.js` | the JS client, the share panel, the page notices kv.js loads |
 | `GET /v1/time`, `/v1/limits` | server time `{"t"}`; the server's limits, named as in its config file |
 | `POST /v1/visitors` | register a key, above |
 | `GET /v1/me` | `{"id", "device"}` |
@@ -66,7 +66,7 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 | `GET /v1/{space}` | `{"space", "id", "access", "expires", "canInvite", "settings", "usage", "limits"}`: your level and when it ends |
 | `PATCH /v1/{space}` | owners: `{"anyone", "inviters"}` → `{"settings"}` |
 | `DELETE /v1/{space}` | owners: delete the space |
-| `POST /v1/{space}/join` | `{"invite": "inv_..."}` → `{"space", "id", "access", "expires", "settings"}` |
+| `POST /v1/{space}/join` | `{"invite": "inv_..."}` → `{"space", "id", "access", "expires", "settings"}`; a failure is 404 `invite_invalid`, with `reason` (`expired`, `used_up`, `revoked`) when the invite was real |
 | `POST /v1/{space}/invites` | `{"label", "access", "uses", "ttl", "accessTtl"}` → the invite record plus `"invite": "inv_..."`, [below](#invites) |
 | `GET /v1/{space}/invites`, `PATCH`/`DELETE /invites/{id}` | yours, or all for owners; `PATCH {"uses", "ttl"}`; delete revokes it and its grants |
 | `GET /v1/{space}/members` | `{"items": [{"id", "access", "since"}]}`, highest level first; owners also see `expires`, `invitedBy`, `lastSeen`, `label` and bans |
@@ -195,7 +195,7 @@ Areas: `shared/{key}`, `by/{id|me}/{key}`, `to/{id|me|owners}/{key}` (send), `in
 | 400 | `invalid_space` (+`suggestion`), `invalid_key`, `too_many_series` (+`limit`), `invalid_parameter` (+`parameter`), `invalid_settings`, `invalid_encoding`, `empty_value`, `json_too_deep`, `bad_batch` (+`index`), `bad_key`, `bad_message`, `id_in_use` |
 | 401 | `missing_token`, `unknown_key`, `token_expired`, `token_not_yet_valid`, `wrong_audience`, `token_too_long`, `bad_signature`, `bad_token`, `invalid_api_key` (+`serverTime`) |
 | 403 | `no_access` (+`need`), `owner_only`, `not_yours`, `not_member`, `exceeds_rights`, `banned` (+`expires`), `api_key_not_allowed`, `api_key_space` |
-| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `invite_invalid`, `no_visitor`, `bad_pairing_code` |
+| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `invite_invalid` (+`reason` for a real invite that ended), `no_visitor`, `bad_pairing_code` |
 | 405 | `method_not_allowed` (+`allow`) |
 | 409 | `space_exists`, `is_series`, `not_series`, `last_device`, `same_visitor`, `too_many_pairing_codes`, `identity_changed` |
 | 410 | `version_expired`, `pairing_code_used`, `pairing_code_expired`, `pairing_code_cancelled` |

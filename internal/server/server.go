@@ -1,4 +1,4 @@
-// Package server is the HTTP API under /v1, the /kv.js, /share.js and /health routes,
+// Package server is the HTTP API under /v1, the /kv.js, /share.js, /ui.js and /health routes,
 // rate limits, watches, and the admin handler on the Unix socket.
 package server
 
@@ -90,11 +90,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Access-Control-Allow-Origin", "*")
 		http.ServeContent(sw, r, "kv.js", version.BuildTime, bytes.NewReader(web.KVJS))
 		return
-	case "/share.js":
+	case "/share.js", "/ui.js":
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		h.Set("Cache-Control", "public, max-age=3600")
 		h.Set("Access-Control-Allow-Origin", "*")
-		http.ServeContent(sw, r, "share.js", version.BuildTime, bytes.NewReader(web.ShareJS))
+		body := web.ShareJS
+		if r.URL.Path == "/ui.js" {
+			body = web.UIJS
+		}
+		http.ServeContent(sw, r, r.URL.Path[1:], version.BuildTime, bytes.NewReader(body))
 		return
 	}
 

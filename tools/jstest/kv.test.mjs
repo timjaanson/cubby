@@ -28,7 +28,7 @@ const defaults = await owner.invites.create({ base: "https://example.com/" })
 assert(defaults.uses === null && defaults.access === "all" && defaults.expires - Date.now() > 6.9 * 864e5, "invite defaults " + JSON.stringify(defaults))
 const anna = kv(space, opt("anna"))
 me = await anna.open({ invite: inv.invite })
-assert(me.access === "all" && me.invite === "redeemed" && me.can("write", "shared") && me.can("write", "by"), "anna open " + JSON.stringify(me))
+assert(me.access === "all" && me.invite?.status === "redeemed" && me.invite.reason === null && me.can("write", "shared") && me.can("write", "by"), "anna open " + JSON.stringify(me))
 await anna.shared.set("item.2", { text: "bread" })
 let page = await anna.shared.list("item.*")
 assert(page.items.length === 2 && page.next === null && page.version > 0, "anna list")
@@ -46,8 +46,15 @@ await new Promise((res, rej) => {
 })
 
 // The used-up invite fails cleanly.
-me = await stranger.open({ invite: inv.invite })
-assert(!me.can("read") && me.invite === "invalid", "used invite")
+// The hook hears every outcome; outside a page nothing else happens.
+let heard = null
+me = await stranger.open({ invite: inv.invite, notice: n => { heard = n } })
+assert(!me.can("read") && me.invite.status === "invalid" && me.invite.reason === "used_up", "used invite " + JSON.stringify(me.invite))
+assert(heard && heard.status === "invalid" && heard.reason === "used_up" && heard.space === space && heard.access === "none", "notice hook " + JSON.stringify(heard))
+me = await stranger.open({ invite: "inv_" + "a".repeat(43), notice: false })
+assert(me.invite.status === "invalid" && me.invite.reason === null, "unknown invite " + JSON.stringify(me.invite))
+err = await stranger.open({ notice: "yes" }).catch(e => e)
+assert(err instanceof KvError && err.code === "invalid_option", "notice type")
 
 // Members can't do owner things, but they can invite, within their own level.
 err = await anna.settings({ anyone: "read" }).catch(e => e)
@@ -58,7 +65,7 @@ assert(fromAnna.link.includes("#space=" + space + "&invite=inv_") && fromAnna.ac
 assert((await anna.invites.list()).length === 1, "member sees own invites")
 const ben = kv(space, opt("ben"))
 me = await ben.open({ invite: fromAnna.invite })
-assert(me.can("read") && me.invite === "redeemed", "ben joins through anna")
+assert(me.can("read") && me.invite.status === "redeemed", "ben joins through anna")
 
 // Owner lists members, with the invite chain, and removes Anna.
 const members = await owner.members.list()

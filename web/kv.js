@@ -10,7 +10,8 @@
 //
 // Every page starts the same way:
 //   const db = kv(SPACE)
-//   const me = await db.open()     // redeems an invite link (#invite=...)
+//   const me = await db.open()     // redeems an invite link (#invite=...); one that
+//                                  // failed shows a small notice, { notice: false } doesn't
 //   if (!me.can("read")) { /* show: "ask the owner for an invite link" */ }
 //
 // Everyone has one level per space. me.access is yours ("none" outside):
@@ -1082,29 +1083,43 @@ export function kv(space, opts = {}) {
     // throws for "not invited": access is "none" for a missing space and a
     // private one alike. It redeems an invite first: o.invite, or
     // #invite=... in the address (removed once read). invite says how that
-    // went: "redeemed", "invalid" or null for none.
+    // went: null for none, or { status: "redeemed" | "invalid" | "banned",
+    // reason: "expired" | "used_up" | "revoked" | null }.
+    // A failed invite shows a small notice on the page (ui.js, loaded only
+    // then). o.notice: false never shows one; a function gets { status,
+    // reason, space, access, expires } for every outcome and returns false
+    // for none, { title, text } for its own wording, or nothing.
     async open(o = {}) {
-      checkOptions(o, ["invite"], "open()")
-      const invite = "invite" in o ? o.invite : takeHashParam("invite")
-      let outcome = null
-      if (invite) {
+      checkOptions(o, ["invite", "notice"], "open()")
+      const hook = o.notice ?? true
+      if (typeof hook !== "boolean" && typeof hook !== "function") {
+        throw new KvError(0, "invalid_option", "open() takes notice: true, false or a function.")
+      }
+      const token = "invite" in o ? o.invite : takeHashParam("invite")
+      let invite = null
+      if (token) {
         try {
-          await call("POST", "join", { body: { invite } })
-          outcome = "redeemed"
+          await call("POST", "join", { body: { invite: token } })
+          invite = { status: "redeemed", reason: null }
         } catch (err) {
-          if (err.code !== "invite_invalid" && err.code !== "banned") throw err
-          if (err.code === "invite_invalid") outcome = "invalid"
+          if (err.code === "invite_invalid") invite = { status: "invalid", reason: err.details.reason ?? null }
+          else if (err.code === "banned") invite = { status: "banned", reason: null }
+          else throw err
         }
       }
+      let me
       try {
-        return makeAccess({ ...(await call("GET", "", { auth: false })), invite: outcome })
+        me = makeAccess({ ...(await call("GET", "", { auth: false })), invite })
       } catch (err) {
         if (err.code !== "no_space" && err.code !== "banned") throw err
         const banned = err.code === "banned"
-        return makeAccess({ space, id: ident.visitorId() ?? null, access: banned ? "banned" : "none",
-          expires: banned ? err.details.expires ?? null : null, canInvite: false, settings: null, usage: null, limits: null, invite: outcome })
+        me = makeAccess({ space, id: ident.visitorId() ?? null, access: banned ? "banned" : "none",
+          expires: banned ? err.details.expires ?? null : null, canInvite: false, settings: null, usage: null, limits: null, invite })
       }
+      if (invite && hook) inviteNotice(me, hook)
+      return me
     },
+
     // Owners: change { anyone, inviters }; either may be left out. Resolves
     // with the settings now.
     settings: async patch => (await call("PATCH", "", { body: patch })).settings,
@@ -1251,6 +1266,28 @@ const LEVELS = ["banned", "none", "read", "post", "all", "owner"]
 // me from open(): access is the visitor's level. can(op, area) answers
 // from it: reading takes read, writing your own keys (by("me"), to) post,
 // writing shared all.
+// Tells the page how an invite went. The hook decides; by default only a
+// failed invite shows, and not to someone who is in anyway (more than
+// strangers get). ui.js is loaded next to this file, only in a page.
+function inviteNotice(me, hook) {
+  const n = { ...me.invite, space: me.space, access: me.access, expires: me.expires }
+  let text
+  if (typeof hook === "function") {
+    try { text = hook(n) } catch (err) { console.error(err) }
+    if (text === false) return
+    if (text === null || typeof text !== "object") text = undefined
+  }
+  if (typeof document === "undefined") return
+  if (!text) {
+    if (n.status === "redeemed") return
+    const anyone = me.settings?.anyone ?? "none"
+    if (n.status === "invalid" && LEVELS.indexOf(me.access) > LEVELS.indexOf(anyone)) return
+  }
+  import(new URL("./ui.js", import.meta.url).href)
+    .then(ui => ui.inviteNotice(n, text))
+    .catch(err => console.warn("cubby: no invite notice:", err))
+}
+
 function makeAccess(a) {
   a.can = (op = "read", area = "shared") => {
     const need = op === "read" ? "read" : area === "shared" ? "all" : "post"

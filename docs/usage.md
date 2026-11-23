@@ -73,6 +73,8 @@ const { items, next } = await db.by("*").list("vote")    // items have key, valu
 </script>
 ```
 
+A failed invite link (expired, used up, revoked) shows a small notice at the bottom of the page. `db.open({ notice: false })` turns it off; a function decides case by case, see [Page notices](#page-notices).
+
 Every area (`db.shared`, `db.by(id|"me")`, `db.to(id|"me"|"owners")`) has the same methods:
 
 | Method | Resolves |
@@ -139,7 +141,7 @@ await db.settings({ anyone: "read" })                           // owners
 ```
 
 - An invite gives at most your own level. `accessTtl` makes the access it gives end that long after it's redeemed: a guest pass.
-- The link is `base` (default: this page without its fragment) plus `#space=...&invite=inv_...`. `db.open()` redeems it and says how in `me.invite`: `"redeemed"`, `"invalid"` or `null`.
+- The link is `base` (default: this page without its fragment) plus `#space=...&invite=inv_...`. `db.open()` redeems it and says how in `me.invite`: `null` without one, else `{ status, reason }`, status `redeemed`, `invalid` or `banned`, reason `expired`, `used_up`, `revoked` or `null`. A failed one shows a [notice](#page-notices).
 - `me` from `db.open()`: `{ space, id, access, expires, canInvite, settings, usage, limits, invite, can(op, area) }`. `me.can("write", "shared")` checks before showing a control. `id` is `null` until this device has written or joined something.
 - A ban answers 403 `banned` everywhere in the space and removes grants, not data; delete their posts with `db.by(id).delete(key)`.
 
@@ -284,7 +286,7 @@ await db.shared.add("m1", { temp: 21.4 }, { t: reading.time, ttl: "14d" })   // 
 | Code | Meaning | Do |
 |---|---|---|
 | `no_space` | no such space, or private and you're not in it | check the name; if right, the user needs an invite |
-| `invite_invalid` | invite expired, used up or revoked | ask for a new link |
+| `invite_invalid` | invite unknown, or ended: `details.reason` is `expired`, `used_up` or `revoked` | ask for a new link; `db.open()` shows a [notice](#page-notices) |
 | `no_access` | your level is too low for this write; `details.need` says which | check `me.can()` before showing the control |
 | `owner_only` | an owner action by a non-owner | |
 | `not_yours` | writing another visitor's `by/{id}/` | write `db.by("me")` |
@@ -295,6 +297,32 @@ await db.shared.add("m1", { temp: 21.4 }, { t: reading.time, ttl: "14d" })   // 
 | `bad_batch` | a batch write that isn't one set, delete or add; `details.index` names it | |
 
 kv.js handles token errors itself: a wrong clock is corrected from the server's time, and a signed-out key registers again as a new visitor.
+
+## Page notices
+
+In a page, kv.js shows one small notice when `db.open()` couldn't use an invite link, and nothing else. It loads `ui.js` from next to `kv.js` only then; outside a page (Node, workers) nothing loads.
+
+| `me.invite` | notice |
+|---|---|
+| `invalid`, `expired` | This invite link has expired |
+| `invalid`, `used_up` | This invite link has already been used |
+| `invalid`, `revoked` | This invite link no longer works |
+| `invalid`, `null` | This invite link doesn't work (unknown, mistyped, or no such space) |
+| `banned` | You can't join this space |
+| `redeemed` | none |
+
+No notice when you're in anyway (a level above what strangers get), e.g. a member reopening an old link. It sits at the bottom centre in the top layer, in its own shadow DOM, takes no focus, moves nothing, and is light or dark as the page's `color-scheme` says. With no access it stays until closed; otherwise it fades after 8 s.
+
+```js
+await db.open({ notice: false })            // never
+await db.open({ notice(n) {                 // n: { status, reason, space, access, expires }, every outcome
+  if (n.status === "redeemed") return { title: "Welcome", text: "You're in." }   // shows one
+  if (n.reason === "expired") return { title: "Link aegunud", text: "Küsi uus." } // own wording
+  if (showMine(n)) return false             // your own UI instead
+}})                                         // nothing returned: the default
+```
+
+Style it with `cubby-notice::part(notice)` or `--cubby-notice-bg`, `--cubby-notice-fg`, `--cubby-notice-radius` on `cubby-notice`; `cubby-notice { display: none }` hides it for good. Pages can show their own: `import { notice } from "https://cubby.example.com/ui.js"`, then `notice({ title, text, persist, timeout })` returns `{ close }`.
 
 ## CLI
 

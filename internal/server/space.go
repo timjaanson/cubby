@@ -95,8 +95,9 @@ func (s *Server) createSpace(c *reqCtx) error {
 	return nil
 }
 
-// join redeems an invite. Any failure answers invite_invalid, the same for
-// a space that doesn't exist, and costs one miss.
+// join redeems an invite. Any failure answers invite_invalid and costs one
+// miss. An unknown invite looks the same as a space that doesn't exist; a
+// real one that ended says why in reason.
 func (s *Server) join(c *reqCtx, space string, rights *access.Rights) error {
 	var in struct {
 		Invite string `json:"invite"`
@@ -116,19 +117,19 @@ func (s *Server) join(c *reqCtx, space string, rights *access.Rights) error {
 			return apierr.RateLimited("miss_limit", retry)
 		}
 	}
-	fail := func() error {
+	fail := func(err error) error {
 		if s.cfg.RateLimitsOn() {
 			s.lim.misses.charge(c.ip)
 		}
-		return apierr.InviteInvalid
+		return err
 	}
 	if rights == nil || !names.InviteRe.MatchString(in.Invite) {
-		return fail()
+		return fail(apierr.InviteInvalid)
 	}
 	j, err := s.store.Redeem(space, id, in.Invite)
 	if err != nil {
-		if err == apierr.InviteInvalid {
-			return fail()
+		if ae, ok := err.(*apierr.Error); ok && ae.Code == apierr.InviteInvalid.Code {
+			return fail(err)
 		}
 		return err
 	}

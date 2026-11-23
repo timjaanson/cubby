@@ -31,7 +31,7 @@ var (
 	// message names both causes.
 	NoSpace = &Error{Status: 404, Code: "no_space",
 		Message: "No such space, or it's private and this visitor hasn't joined it. Redeem an invite with POST /v1/{space}/join, or check the name."}
-	// InviteInvalid is every failed join, whatever was wrong.
+	// InviteInvalid is a failed join with an unknown invite or space.
 	InviteInvalid = &Error{Status: 404, Code: "invite_invalid",
 		Message: "This invite is unknown, expired, used up or revoked, or the space doesn't exist. Ask the space's owner for a new one."}
 	OwnerOnly = &Error{Status: 403, Code: "owner_only", Message: "Only an owner of this space can do this."}
@@ -126,6 +126,19 @@ func Banned(until int64) *Error {
 		u = until
 	}
 	return &Error{Status: 403, Code: "banned", Message: "This visitor is banned from this space.", Extra: map[string]any{"expires": u}}
+}
+
+// InviteEnded is a failed join with a real invite that no longer works:
+// reason is expired, used_up or revoked. Only someone holding the invite
+// learns it; an unknown invite stays InviteInvalid.
+func InviteEnded(reason string) *Error {
+	why := map[string]string{
+		"expired": "This invite has expired.",
+		"used_up": "This invite has been used up.",
+		"revoked": "This invite was revoked: whoever made it can't invite anymore.",
+	}[reason]
+	return &Error{Status: 404, Code: InviteInvalid.Code, Message: why + " Ask the space's owner for a new one.",
+		Extra: map[string]any{"reason": reason}}
 }
 
 // NotSender is a write to someone else's to/ slot.

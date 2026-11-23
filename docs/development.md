@@ -8,7 +8,7 @@ sh tools/jstest/run.sh      # kv.js, live, pulses, presence, inbox, devices, spa
 ./build.sh                  # dist/cubby-macos, -linux-amd64, -linux-arm64
 ```
 
-Browser checks run with [playwright-cli](https://github.com/microsoft/playwright-cli) against a server on port 28991, in Chromium and WebKit: `tools/jstest/live.browser.js`, `presence.browser.js`, `share.browser.js`. Each file's first lines say how. They're the only tests of kv.js keeping its key in IndexedDB.
+Browser checks run with [playwright-cli](https://github.com/microsoft/playwright-cli) against a server on port 28991, in Chromium and WebKit: `tools/jstest/live.browser.js`, `presence.browser.js`, `share.browser.js`, `notice.browser.js`. Each file's first lines say how. They're the only tests of kv.js keeping its key in IndexedDB.
 
 `tools/interop/gen.sh` regenerates `internal/auth/testdata/interop.jsonl`, tokens from jose, PyJWT and openssl that `go test` checks.
 
@@ -26,6 +26,7 @@ internal/names/     names and IDs, validation, words.txt
 internal/apierr/    API errors
 web/kv.js           the JS client, served at /kv.js
 web/share.js        the share panel and QR encoder, served at /share.js
+web/ui.js           page notices kv.js loads in a browser, served at /ui.js
 tools/              word list builder, JS and browser checks, interop token generator
 ```
 
