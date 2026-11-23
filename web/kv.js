@@ -54,8 +54,10 @@
 //   visitor().createSpace({ anyone: "post" })  anyone reads and posts their own: polls, RSVPs
 //   visitor().createSpace({ anyone: "all" })   anyone with the name reads and writes
 //
-// Live interaction (a board, a quiz, a game)? kv(SPACE, { live: true }): the same
-// API over one WebSocket, falling back to HTTP by itself.
+// Anything that listens (watch, pulses, presence, will) opens one WebSocket per
+// space and moves all requests onto it, falling back to HTTP by itself. Until
+// then, and a few seconds after the last listener stops, it's plain HTTP.
+// kv(SPACE, { live: true }) opens it on the first request, { live: false } never.
 // Pulses are values that are never stored, for cursors and reactions:
 //   db.by("me").pulse("cursor", { x, y })
 //   db.by("*").pulses("cursor", p => draw(p.by, p.value))
@@ -146,6 +148,7 @@ const LIVE_PING = 25000           // while open
 const LIVE_PING_WAIT = 10000
 const LIVE_WAKE_PING_WAIT = 3000  // when the page becomes visible again
 const LIVE_REQUEST_WAIT = 30000
+const LIVE_IDLE_CLOSE = 5000      // live: "auto" closes the socket this long after the last listener stops
 
 // Signing in. Each device has its own key pair: ES256 (ECDSA P-256), made
 // on first use. The private key is a non-extractable CryptoKey in IndexedDB,
@@ -341,7 +344,7 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       })().finally(() => { pending = null })
       return pending
     },
-    // The server doesn't know this key any more (signed out, or a year
+    // The server doesn't know this key any more (signed out, or 400 days
     // unused). The next get() registers it again, as a new visitor.
     forget() {
       if (given) return
@@ -410,7 +413,9 @@ export function kv(space, opts = {}) {
   const fetchFn = opts.fetch || globalThis.fetch.bind(globalThis)
   const ident = identity(server, opts.keyName || "cubby:" + server, fetchFn, { credentials: opts.credentials, apiKey: opts.apiKey })
   const WS = opts.WebSocket || globalThis.WebSocket
-  const live = opts.live && typeof WS === "function" ? makeLive(server.replace(/^http/, "ws") + "/v1/" + space + "/live", WS) : null
+  const mode = opts.live ?? "auto"
+  if (mode !== true && mode !== false && mode !== "auto") throw new KvError(0, "invalid_option", 'live is "auto" (the default), true or false.')
+  const live = mode && typeof WS === "function" ? makeLive(server.replace(/^http/, "ws") + "/v1/" + space + "/live", WS, mode) : null
 
 
   // auth: the request needs a signed-in device, and registers this one if
@@ -431,10 +436,11 @@ export function kv(space, opts = {}) {
       const headers = {}
       if (!read && cur?.token) headers.Authorization = "Bearer " + cur.token
       const dataPath = /^(shared|by|to|inbox)\//.test(path) || path === "batch"
-      // With live on, data requests go over the socket while it's open and
-      // over HTTP otherwise. The answers are the same either way.
+      // Data requests go over the socket while it's open and over HTTP
+      // otherwise. The answers are the same either way. Only live: true
+      // opens it for a request; "auto" waits for a listener.
       const viaLive = live && dataPath && live.isOpen()
-      if (live && dataPath && !viaLive) live.ensure()
+      if (mode === true && live && dataPath && !viaLive) live.ensure()
       let res
       try {
         if (viaLive) {
@@ -456,7 +462,7 @@ export function kv(space, opts = {}) {
           continue
         }
         if (b.error === "unknown_key" && !ident.given) {
-          // The device was signed out, or unused for a year. Its key comes
+          // The device was signed out, or unused for 400 days. Its key comes
           // back as a new visitor with no grants, so in a private space the
           // retry gets no_space.
           ident.forget()
@@ -628,9 +634,10 @@ export function kv(space, opts = {}) {
       },
       pulses: (target, onPulse, o) => listenPulses(a, target, onPulse, o),
       // A last will: a pulse the server sends for you when your live
-      // connection ends without you clearing it, such as a closed tab. Only
-      // with live: true; over HTTP it's kept and does nothing, so the same
-      // code works either way. Resolves with a function that clears it.
+      // connection ends without you clearing it, such as a closed tab. It
+      // opens the connection; with live: false (or no WebSocket) it does
+      // nothing, so the same code works either way. Resolves with a
+      // function that clears it.
       async will(key, value) {
         checkKey(key)
         checkWrite(a)
@@ -798,6 +805,7 @@ export function kv(space, opts = {}) {
     }
     // When the live connection opens, a watch waiting on HTTP moves over.
     const offOpen = live ? live.onOpen(() => controller?.abort("wake")) : null
+    const release = live ? live.hold() : null
     const cleanup = () => {
       if (hasDoc) document.removeEventListener("visibilitychange", onVisibility)
       if (hasWin) {
@@ -806,6 +814,7 @@ export function kv(space, opts = {}) {
         window.removeEventListener("pageshow", wake)
       }
       offOpen?.()
+      release?.()
     }
 
     const safely = (fn, arg) => {
@@ -979,6 +988,7 @@ export function kv(space, opts = {}) {
     if (hasDoc) document.addEventListener("visibilitychange", onVisibility)
     if (hasWin) for (const e of ["online", "offline", "pageshow"]) window.addEventListener(e, wake)
     const offOpen = live ? live.onOpen(() => controller?.abort("wake")) : null
+    const release = live ? live.hold() : null
     const safely = (fn, arg) => { try { fn(arg) } catch (err) { onError(err) } }
     const handle = body => {
       backoff = 1000
@@ -1042,6 +1052,7 @@ export function kv(space, opts = {}) {
       if (hasDoc) document.removeEventListener("visibilitychange", onVisibility)
       if (hasWin) for (const e of ["online", "offline", "pageshow"]) window.removeEventListener(e, wake)
       offOpen?.()
+      release?.()
     })()
 
     return () => {
@@ -1527,13 +1538,16 @@ function frameResponse(f) {
   return new Response(body, { status: f.status, headers })
 }
 
-// The live connection for kv(space, { live: true }): one WebSocket, opened
-// on first use. Requests use it only while it's open; until then, and
+// The live connection: one WebSocket per kv(). live: true opens it on the
+// first request. "auto" opens it for the first hold (a watch, a pulse
+// listener, a will) and closes it LIVE_IDLE_CLOSE after the last hold ends,
+// so a script that only reads and writes never keeps one. Requests use it
+// only while it's open; until then, and
 // whenever it's down, they go over HTTP. Watches move to it when it opens
 // and resume from their version after it closes, so nothing is lost. It
 // never resends a request. If it can't connect twice before ever opening (a
 // proxy that blocks WebSockets, an older server), it stays on HTTP.
-function makeLive(url, WS) {
+function makeLive(url, WS, mode) {
   const hasDoc = typeof document !== "undefined"
   const hasWin = typeof window !== "undefined" && typeof window.addEventListener === "function"
   const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false
@@ -1541,8 +1555,10 @@ function makeLive(url, WS) {
   let nextId = 1, sentToken
   let backoff = 0, notBefore = 0, retryTimer = null, pingTimer = null, hiddenTimer = null
   let paused = false // hidden long enough that the socket was closed
+  let holds = 0, idleTimer = null // listeners using the socket, for "auto"
   const pending = new Map(), subs = new Map(), waiters = new Set(), openers = new Set()
   const wills = new Map() // path -> { token, body }, registered again on every open
+  const willHolds = new Map() // path -> release
 
   const api = { onStatus: null, get status() { return status } }
   const setStatus = next => {
@@ -1554,6 +1570,7 @@ function makeLive(url, WS) {
 
   function connect() {
     if (sock || status === "http" || paused || isOffline() || retryTimer) return
+    if (mode === "auto" && holds === 0) return
     const wait = notBefore - Date.now()
     if (wait > 0) {
       retryTimer = setTimeout(() => { retryTimer = null; connect() }, wait)
@@ -1580,6 +1597,7 @@ function makeLive(url, WS) {
       for (const [path, w] of wills) sendWill(path, w).catch(err => console.warn("cubby will:", err))
       settle()
       for (const fn of [...openers]) fn()
+      if (mode === "auto" && holds === 0) idleClose()
     }
     s.onmessage = e => {
       let f
@@ -1653,6 +1671,21 @@ function makeLive(url, WS) {
     })
   }
 
+  // "auto": no listener left, so close once nothing is in flight. The timer
+  // doesn't keep Node running; the open socket does until it closes.
+  function idleClose() {
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      idleTimer = null
+      if (holds > 0 || !sock) return
+      if (status !== "open" || pending.size) return idleClose()
+      clearTimeout(retryTimer)
+      retryTimer = null
+      drop(sock)
+    }, LIVE_IDLE_CLOSE)
+    idleTimer.unref?.()
+  }
+
   function schedulePing() {
     clearTimeout(pingTimer)
     pingTimer = setTimeout(() => ping(LIVE_PING_WAIT), LIVE_PING)
@@ -1712,18 +1745,38 @@ function makeLive(url, WS) {
     get paused() { return paused },
     isOpen: () => status === "open" && sock?.readyState === 1,
     ensure: connect,
+    // A listener starts: "auto" may open the socket now. Returns release.
+    hold() {
+      holds++
+      clearTimeout(idleTimer)
+      idleTimer = null
+      let held = true
+      return () => {
+        if (!held) return
+        held = false
+        if (--holds === 0 && mode === "auto") {
+          clearTimeout(retryTimer)
+          retryTimer = null
+          if (sock) idleClose()
+        }
+      }
+    },
     onOpen(fn) { openers.add(fn); return () => openers.delete(fn) },
     // A last will: the server sends it as a pulse when this socket ends.
     // Kept here and registered again whenever a socket opens. Resolves with
     // the server's answer, or null when no socket is open yet.
     async setWill(token, path, body) {
+      if (!wills.has(path)) willHolds.set(path, this.hold())
       wills.set(path, { token, body })
       connect()
       if (status !== "open") return null
       return sendWill(path, { token, body })
     },
     clearWill(path) {
-      if (!wills.delete(path) || status !== "open") return
+      if (!wills.delete(path)) return
+      willHolds.get(path)?.()
+      willHolds.delete(path)
+      if (status !== "open") return
       sendWill(path, { token: sentToken }).catch(() => {})
     },
     // Resolves true once open, false if it isn't open within ms.

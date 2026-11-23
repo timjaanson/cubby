@@ -224,7 +224,7 @@ assert(await visitor({ server: S, credentials: JSON.parse(backup) }).id() === re
   let reads = 0, synced, offline, pendingSignal
   const firstSync = new Promise(r => { synced = r })
   const offlineError = new Promise(r => { offline = r })
-  const db = kv(space, { ...opt("offline-test"), fetch: (...args) => {
+  const db = kv(space, { ...opt("offline-test"), live: false, fetch: (...args) => {
     if (String(args[0]).includes("/watch")) { reads++; pendingSignal = args[1].signal }
     return fetch(...args)
   } })

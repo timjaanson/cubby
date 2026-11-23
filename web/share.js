@@ -7,6 +7,9 @@
 //   <script type="module" src="https://kv.example.com/share.js"></script>
 //   <cubby-share space="family-cedar-pilot-mango-frost" members></cubby-share>
 //
+// access="read" (or "post") picks the level new links start at, for a page
+// whose links are mostly view-only. The person can still change it.
+//
 // After createSpace(), call el.showBackup() to open the panel at the backup
 // key step, so the person can save a way back in.
 //
@@ -254,7 +257,7 @@ h2 { font-size: 1.15em; margin: 0 0 .6em; }
 h3 { font-size: 1em; margin: 1.4em 0 .5em; }
 p, li { margin: .3em 0; }
 .row { display: flex; gap: .5em; flex-wrap: wrap; align-items: center; margin: .5em 0; }
-input[type=text], input[type=number] { font: inherit; padding: .35em .5em; border: 1px solid #8886; border-radius: var(--r); background: none; color: inherit; }
+input[type=text], input[type=number], select { font: inherit; padding: .35em .5em; border: 1px solid #8886; border-radius: var(--r); background: none; color: inherit; }
 input.link { width: 100%; box-sizing: border-box; font-size: .85em; }
 .qr { width: 11em; margin: .5em 0; }
 .qr svg { width: 100%; height: auto; display: block; }
@@ -271,7 +274,7 @@ label.choice { display: block; margin: .4em 0; }
 const Base = typeof HTMLElement === "undefined" ? class {} : HTMLElement
 
 class CubbyShare extends Base {
-  static observedAttributes = ["space", "server", "base", "members", "open"]
+  static observedAttributes = ["space", "server", "base", "members", "open", "access"]
 
   constructor() {
     super()
@@ -334,14 +337,14 @@ class CubbyShare extends Base {
       const a = await db.open({ invite: null })
       const owner = a.access === "owner"
       const [invites, members] = await Promise.all([db.invites.list(), owner ? db.members.list() : []])
-      dlg.replaceChildren(
+      dlg.replaceChildren(...[
         h("button", { className: "close", "aria-label": "Close", onclick: () => dlg.close() }, "×"),
         h("h2", {}, "Share"),
         focus === "backup" ? this._backup(true) : null,
         this._invite(db, render, a.access),
         this._people(db, invites, members, render, owner, a.id),
         owner ? this._visibility(db, a.settings, render, focus !== "backup") : null,
-      )
+      ].filter(Boolean)) // replaceChildren would print null as text
     }
     await render()
     if (dlg.isConnected) dlg.showModal()
@@ -373,24 +376,36 @@ class CubbyShare extends Base {
     return box
   }
 
-  // One way to make an invite: the defaults (any number of people, 7
-  // days, your level) with the choices under More options.
+  // One way to make an invite: a level next to the button (your level, or
+  // the page's access attribute when that's lower), any number of people
+  // and 7 days, with those two under More options.
   _invite(db, rerender, mine) {
     const name = h("input", { type: "text", placeholder: "Who is it for? (optional)", "aria-label": "Who is it for?" })
     const result = h("div")
     const top = mine === "owner" ? "all" : mine
+    const asked = this.getAttribute("access")
+    const start = asked !== "owner" && LEVELS.indexOf(asked) >= 0 && LEVELS.indexOf(asked) < LEVELS.indexOf(top) ? asked : top
     const level = h("select", { "aria-label": "Level" },
       ...Object.entries(LEVEL_NAMES).filter(([v]) => v !== "owner" && LEVELS.indexOf(v) <= LEVELS.indexOf(top))
-        .map(([v, t]) => h("option", { value: v, selected: v === top }, t)),
+        .map(([v, t]) => h("option", { value: v, selected: v === start }, t)),
       mine === "owner" ? h("option", { value: "owner" }, "Owner (one person, at most 7 days)") : null)
     const uses = h("input", { type: "number", min: 1, placeholder: "any", style: "width:5em", "aria-label": "People" })
     const days = h("input", { type: "number", min: 1, value: 7, style: "width:5em", "aria-label": "Days" })
     const forever = h("input", { type: "checkbox", "aria-label": "No end" })
     const more = h("details", {},
       h("summary", { className: "muted" }, "More options"),
-      h("div", { className: "row" }, "Level", level),
       h("div", { className: "row" }, "People", uses, "Days", days, h("label", {}, forever, " no end")),
     )
+    const hint = h("p", { className: "muted" })
+    const describe = () => {
+      const n = Number(days.value) || 7
+      const span = forever.checked ? "with no end" : `for ${n} day${n === 1 ? "" : "s"}`
+      hint.textContent = level.value === "owner" ? "An owner link works once, for at most 7 days, and makes that person an owner."
+        : level.value === "read" ? `A view-only link: anyone you send it to can look ${span}, not change anything.`
+        : `A link works for anyone you send it to ${span} and gives "${LEVEL_NAMES[level.value]}".`
+    }
+    level.onchange = days.oninput = forever.onchange = describe
+    describe()
     const make = async () => {
       const label = name.value.trim()
       const o = { label, base: this.getAttribute("base") || undefined }
@@ -418,8 +433,9 @@ class CubbyShare extends Base {
     }
     return h("section", {},
       h("h3", {}, "Invite"),
-      h("div", { className: "row" }, name, h("button", { className: "main", onclick: make }, "Create link")),
-      h("p", { className: "muted" }, `A link works for anyone you send it to for 7 days and gives "${LEVEL_NAMES[top] || "Can look"}".`),
+      h("div", { className: "row" }, name),
+      h("div", { className: "row" }, level, h("button", { className: "main", onclick: make }, "Create link")),
+      hint,
       more,
       result,
     )

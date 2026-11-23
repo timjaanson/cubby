@@ -23,6 +23,8 @@ cubby config --config cubby.toml         # what serve would use, without startin
 
 Settings worth knowing: `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
 
+Retention by default: a space nobody read, watched or wrote for 400 days is deleted (pinned spaces stay). A visitor unseen for 400 days is forgotten with their `by/` keys, one who never stored anything after 30 days. Key and point `ttl` goes up to 400 days. Deletes are kept 7 days for watchers catching up.
+
 ## Behind a reverse proxy
 
 On the internet, run cubby on 127.0.0.1 behind a TLS proxy. The proxy must:

@@ -123,9 +123,9 @@ func Default() *Config {
 	c := &Config{}
 	c.Server.Listen = DefaultListen
 	c.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
-	c.Retention.VisitorIdleTTL = Duration(365 * 24 * time.Hour)
+	c.Retention.VisitorIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.EmptyVisitorIdleTTL = Duration(30 * 24 * time.Hour)
-	c.Retention.SpaceIdleTTL = Duration(180 * 24 * time.Hour)
+	c.Retention.SpaceIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.TombstoneTTL = Duration(7 * 24 * time.Hour)
 	c.Limits.MaxValueSize = 512 << 10
 	c.Limits.MaxPointSize = 4 << 10
@@ -147,7 +147,7 @@ func Default() *Config {
 	c.Limits.WatchesPerIP = 50
 	c.Limits.WatchesTotal = 1000
 	c.Limits.TTLMinSeconds = 5
-	c.Limits.TTLMaxSeconds = 7776000
+	c.Limits.TTLMaxSeconds = 400 * 24 * 3600
 	c.Limits.PulsesPerSecond = 60
 	c.Limits.PulseBurst = 120
 	c.Limits.PulsesPerIPPerSecond = 300

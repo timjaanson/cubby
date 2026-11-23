@@ -21,7 +21,7 @@ if (!space) {
   space = (await visitor().createSpace({ prefix: "poll", anyone: "post" })).space
   location.hash = "space=" + space
 }
-const db = kv(space, { live: true })
+const db = kv(space)
 
 for (const b of document.querySelectorAll("button"))
   b.onclick = () => db.by("me").set("vote", b.textContent)    // your own key: nobody else can change it

@@ -22,7 +22,7 @@ class TrackedWS extends WebSocket {
 }
 
 const { space } = await visitor({ server: S, keyName: "owner" }).createSpace()
-const http = kv(space, { server: S, keyName: "owner" })
+const http = kv(space, { server: S, keyName: "owner", live: false })
 const db = kv(space, { server: S, keyName: "owner", live: true, fetch: countingFetch, WebSocket: TrackedWS })
 assert(http.live.status === "http" && db.live.status === "closed", "initial status " + db.live.status)
 const seen = []
@@ -147,6 +147,46 @@ assert(dataFetches === before, `data requests used HTTP while open: ${dataFetche
   const after = (await d.open()).id
   assert(after.startsWith("u_") && after !== before, "new visitor over socket " + before + " " + after)
   assert((await d.shared.get("a")).by === after, "write by the new visitor")
+}
+
+// live: "auto", the default: reads and writes stay on HTTP; the first
+// listener opens the socket and requests move onto it; a few seconds after
+// the last listener stops it closes again.
+{
+  const made = []
+  class AutoWS extends WebSocket { constructor(url) { super(url); made.push(this) } }
+  let fetches = 0
+  const f = (url, o) => { if (/\/v1\/[^/]+\/(shared|by|to|inbox)\//.test(String(url))) fetches++; return fetch(url, o) }
+  const d = kv(space, { server: S, keyName: "owner", fetch: f, WebSocket: AutoWS })
+  assert(d.live.status === "closed", "auto starts closed " + d.live.status)
+  await d.shared.set("auto", 1)
+  await d.shared.get("auto")
+  await d.batch([{ set: "shared/auto2", value: 2 }])
+  await sleep(100)
+  assert(made.length === 0 && d.live.status === "closed", "plain requests opened a socket")
+  const got = []
+  const stop = d.shared.watch("auto*", c => got.push(c))
+  await until(() => d.live.status === "open", "a watch opens the socket")
+  await until(() => got.length === 2, "watch snapshot")
+  const n = fetches
+  await d.shared.set("auto", 3)
+  await until(() => got.some(c => c.value === 3), "own write pushed")
+  assert(fetches === n && made.length === 1, "requests moved onto the socket")
+  stop()
+  await d.shared.get("auto") // still open: goes over the socket
+  assert(fetches === n && d.live.status === "open", "open just after stop")
+  await until(() => d.live.status === "closed", "closed after the last listener", 8000)
+  await d.shared.get("auto")
+  await sleep(100)
+  assert(made.length === 1 && d.live.status === "closed", "no reopen for a plain request")
+  // A will opens it too, and clearing it lets it close.
+  const clear = await d.by("me").will("gone", true)
+  await until(() => d.live.status === "open", "a will opens the socket")
+  clear()
+  await until(() => d.live.status === "closed", "closed after the will is cleared", 8000)
+  let err = null
+  try { kv(space, { server: S, live: "yes" }) } catch (e) { err = e }
+  assert(err?.code === "invalid_option", "bad live option " + err?.code)
 }
 
 // No WebSocket possible: falls back to HTTP for good, everything still works.

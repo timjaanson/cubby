@@ -65,7 +65,7 @@ func TestPrintChangedRoundTrip(t *testing.T) {
 	}
 	for _, want := range []string{
 		`listen = "127.0.0.1:9000"   # default: ":28229"`,
-		`space_idle_ttl = "12h"   # default: "180d"`,
+		`space_idle_ttl = "12h"   # default: "400d"`,
 		`tombstone_ttl = "90s"`,
 		`max_value_size = "1500B"`,
 		"[spaces.home-cedar-pilot-mango]\nmax_keys = 3\n",

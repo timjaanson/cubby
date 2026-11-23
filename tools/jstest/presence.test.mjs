@@ -46,7 +46,7 @@ await sleep(200)
   const err = await a.by(other).will("here", 1).catch(e => e)
   assert(err?.code === "not_yours", "will into another's area " + err?.code)
   // Over HTTP it's a no-op.
-  const h = kv(space, { server: S, keyName: "w-http" })
+  const h = kv(space, { server: S, keyName: "w-http", live: false })
   assert(typeof await h.by("me").will("here", { left: true }) === "function", "http will is a no-op")
 }
 
@@ -79,7 +79,7 @@ await sleep(200)
 {
   let cut = false
   const cuttable = (url, o) => cut && o?.method === "POST" ? Promise.reject(new Error("offline")) : fetch(url, o)
-  const a = kv(space, { server: S, keyName: "h-a", fetch: cuttable }), b = kv(space, { server: S, keyName: "h-b" })
+  const a = kv(space, { server: S, keyName: "h-a", fetch: cuttable, live: false }), b = kv(space, { server: S, keyName: "h-b", live: false })
   const pa = a.presence("hall", { value: 1, interval: 0.2, onError: () => {} })
   const pb = b.presence("hall", { value: 2, interval: 0.2 })
   await until(() => pb.peers.size === 1 && pa.peers.size === 1, "http presence")

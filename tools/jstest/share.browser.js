@@ -34,8 +34,16 @@ async page => {
   await page.getByRole('button', { name: 'Copy', exact: true }).waitFor()
   const groupInv = await page.evaluate(async () => (await window.testDB.invites.list()).map(i => [i.access, i.uses]))
   if (JSON.stringify(groupInv) !== '[["all",null]]') throw Error('default link ' + JSON.stringify(groupInv))
-  // An owner link: a level under More options, one use.
-  await page.locator('cubby-share summary').click()
+  // access="read" on the element: new links start view-only.
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.evaluate(() => document.querySelector('cubby-share').setAttribute('access', 'read'))
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  await page.waitForFunction(() => /A view-only link/.test(document.querySelector('cubby-share').shadowRoot.textContent))
+  await page.getByRole('button', { name: 'Create link', exact: true }).click()
+  await page.waitForFunction(() => /Can look, anyone with the link/.test(document.querySelector('cubby-share').shadowRoot.textContent))
+  const readInv = await page.evaluate(async () => (await window.testDB.invites.list()).map(i => i.access).sort())
+  if (readInv.join() !== 'all,read') throw Error('read link ' + readInv)
+  // An owner link: the level next to the button, one use.
   await page.getByRole('combobox', { name: 'Level' }).selectOption('owner')
   await page.getByRole('button', { name: 'Create link', exact: true }).click()
   await page.waitForFunction(() => /Owner, one person/.test(document.querySelector('cubby-share').shadowRoot.textContent))

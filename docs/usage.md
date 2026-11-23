@@ -118,7 +118,7 @@ if (!space) {
   space = (await visitor().createSpace({ prefix: "board" })).space
   history.replaceState(null, "", "#space=" + space)
 }
-const db = kv(space, { live: true })
+const db = kv(space)
 const me = await db.open()                                 // takes #invite=..., keeps #space=...
 const { link } = await db.invites.create({ ttl: "30d" })  // this page + #space=...&invite=...
 ```
@@ -140,6 +140,8 @@ await db.members.remove("me")                                   // leave
 await db.settings({ anyone: "read" })                           // owners
 ```
 
+- A view-only link is `db.invites.create({ access: "read" })` (CLI `--access read`): the person can look and change nothing.
+
 - An invite gives at most your own level. `accessTtl` makes the access it gives end that long after it's redeemed: a guest pass.
 - The link is `base` (default: this page without its fragment) plus `#space=...&invite=inv_...`. `db.open()` redeems it and says how in `me.invite`: `null` without one, else `{ status, reason }`, status `redeemed`, `invalid` or `banned`, reason `expired`, `used_up`, `revoked` or `null`. A failed one shows a [notice](#page-notices).
 - `me` from `db.open()`: `{ space, id, access, expires, canInvite, settings, usage, limits, invite, can(op, area) }`. `me.can("write", "shared")` checks before showing a control. `id` is `null` until this device has written or joined something.
@@ -152,7 +154,7 @@ The server also serves a ready-made panel with invite links, QR codes, members, 
 <cubby-share space="poll-orbit-lilac-tango-slate" members></cubby-share>
 ```
 
-After `createSpace()`, call `el.showBackup()` to open it at the backup key step.
+The level for a new link sits next to its button. `access="read"` (or `"post"`) makes the panel start there, for pages whose links are mostly view-only. After `createSpace()`, call `el.showBackup()` to open it at the backup key step.
 
 ### Devices and backup keys
 
@@ -194,11 +196,11 @@ Never put an invite, API key or backup key in page source. Anyone who loads the 
 ## Live updates and pulses
 
 ```js
-const db = kv(space, { live: true })
+const db = kv(space)
 db.shared.watch("card.*", c => move(c.key, c.value), { onSync: render })
 ```
 
-`live: true` sends everything over one WebSocket per space while it's open and HTTP otherwise, with the same results. Watches deliver what exists first (`after: 0`, the default), then each change, and resume from their last version after a drop. `after: "now"` skips to new changes. Several fast writes to a key can arrive as the last value. `db.live.status` says which transport is in use. Use it for boards, quizzes and games; a page that saves now and then doesn't need it.
+Anything that listens (a watch, a pulse listener, presence, a will) uses one WebSocket per space, opened by the first listener. While it's open every request goes over it, with the same results as HTTP; a few seconds after the last listener stops it closes, so a script that only reads and writes never holds one. `live: false` keeps everything on HTTP, `live: true` opens the socket on the first request. Watches deliver what exists first (`after: 0`, the default), then each change, and resume from their last version after a drop. `after: "now"` skips to new changes. Several fast writes to a key can arrive as the last value. `db.live.status` says which transport is in use.
 
 A **pulse** is never stored. It goes to whoever listens right now. Use pulses for what moves, and keys for what to keep:
 
@@ -232,7 +234,7 @@ Each sender has their own slot: two people sending `answer.3` to the owners fill
 ## Expiry, deadlines, limits
 
 ```js
-await db.by("me").set("here", "online", { ttl: 30 })           // 5 s to 90 days; set again to renew
+await db.by("me").set("here", "online", { ttl: 30 })           // 5 s to 400 days; set again to renew
 await db.shared.set("lock", me.id, { ttl: "1m", ifVersion: 0 }) // a lease: renew with its version
 await db.clock.sync()
 db.clock.at(opensAt, reveal)                                     // server time

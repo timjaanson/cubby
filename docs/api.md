@@ -85,7 +85,7 @@ Areas: `shared/{key}`, `by/{id|me}/{key}`, `to/{id|me|owners}/{key}` (send), `in
 | Request | Answer |
 |---|---|
 | `GET .../{key}` | the value; `ETag: "version"`, `KV-By`, `KV-Time`, `KV-Expires` |
-| `PUT .../{key}` body = value | 200 or 201 `{"version"}`. Query: `ifVersion` (0 = only if missing), `ttl` (5 s to 90 d), `ifBefore` (a time) |
+| `PUT .../{key}` body = value | 200 or 201 `{"version"}`. Query: `ifVersion` (0 = only if missing), `ttl` (5 s to 400 d), `ifBefore` (a time) |
 | `DELETE .../{key}` | `{"version"}`. Query: `ifVersion`, `ifBefore` |
 | `GET .../{pattern}` | paged, in key order: `{"items": [{"key", "value", "version", "by", "t"?, "expires"?}], "version", "next"}`. `limit` ≤ 1000 (default 1000) |
 | `GET .../{pattern}/watch` | a stream, below |
