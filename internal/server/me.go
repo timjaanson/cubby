@@ -57,8 +57,9 @@ func (w *pairingWaits) fire(id string) {
 // registerVisitor is POST /v1/visitors: a new visitor whose first device is
 // the key that signed the request. Registering a key again returns its
 // visitor. {"space", "invite"} redeems an invite on the way in, and
-// {"enroll"} uses an admin enrollment code. On an invite-only server a
-// new key needs one of them.
+// {"enroll"} uses an admin enrollment code; either makes the visitor a
+// creator, who may create spaces. A known key may send {"enroll"} to become
+// one.
 func (s *Server) registerVisitor(c *reqCtx) error {
 	if c.apiKey != nil {
 		return apierr.APIKeyNotAllowed
@@ -86,18 +87,13 @@ func (s *Server) registerVisitor(c *reqCtx) error {
 	if err != nil {
 		return err
 	}
-	if id := s.store.DeviceVisitor(key.ID); id != "" {
-		c.visitor, c.device = id, key.ID
-		c.json(200, map[string]any{"id": id, "device": key.ID})
-		return nil
+	known := s.store.DeviceVisitor(key.ID)
+	if known == "" {
+		if err := s.rate(s.lim.visitorsPerIP, c.ip, 1, "rate_limited"); err != nil {
+			return err
+		}
 	}
-	if in.Invite == "" && in.Enroll == "" && s.cfg.InviteOnly() {
-		return apierr.EnrollRequired
-	}
-	if err := s.rate(s.lim.visitorsPerIP, c.ip, 1, "rate_limited"); err != nil {
-		return err
-	}
-	var id string
+	id := known
 	switch {
 	case in.Enroll != "":
 		if !names.EnrollRe.MatchString(in.Enroll) {
@@ -108,12 +104,14 @@ func (s *Server) registerVisitor(c *reqCtx) error {
 				return apierr.RateLimited("rate_limited", retry)
 			}
 		}
-		if id, _, err = s.store.NewVisitorWithCode(key, label, in.Enroll); err != nil {
+		if id, _, err = s.store.UseEnrollCode(key, label, in.Enroll); err != nil {
 			if err == store.ErrEnrollCode {
 				return s.missed(c, err)
 			}
 			return err
 		}
+	case known != "":
+		// Known key: an invite is redeemed with POST /v1/{space}/join.
 	case in.Invite != "":
 		if s.cfg.RateLimitsOn() {
 			if ok, retry := s.lim.misses.allowed(c.ip, in.Space); !ok {
@@ -144,20 +142,26 @@ func (s *Server) registerVisitor(c *reqCtx) error {
 			return err
 		}
 		s.lim.misses.remember(c.ip, in.Space, s.lim.misses.now())
-		if err := s.store.RecordEnrollment(id, store.ViaInvite, j.By, in.Space, j.Invite); err != nil {
+		if err := s.store.MakeCreator(id, j.By, in.Space, j.Invite); err != nil {
 			return err
 		}
 	default:
 		if id, _, err = s.store.NewVisitor(key, label); err != nil {
 			return err
 		}
-		if err := s.store.RecordEnrollment(id, store.ViaOpen, "", "", ""); err != nil {
-			return err
-		}
 	}
 	c.visitor, c.device = id, key.ID
-	c.json(201, map[string]any{"id": id, "device": key.ID})
+	status := 201
+	if known != "" {
+		status = 200
+	}
+	c.json(status, map[string]any{"id": id, "device": key.ID, "creator": s.canCreate(id)})
 	return nil
+}
+
+// canCreate says whether a visitor may create spaces here.
+func (s *Server) canCreate(id string) bool {
+	return !s.cfg.CreatorsOnly() || s.store.IsCreator(id)
 }
 
 // missed charges a wrong enrollment code to the IP, as a wrong pairing
@@ -186,7 +190,7 @@ func (s *Server) meRoute(c *reqCtx, rest []string) error {
 		if err != nil {
 			return err
 		}
-		c.json(200, map[string]any{"id": id, "device": c.device})
+		c.json(200, map[string]any{"id": id, "device": c.device, "creator": s.canCreate(id)})
 		return nil
 	}
 	id, err := c.needVisitor()

@@ -91,14 +91,23 @@ func Open(cfg *config.Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	migrate, err := checkServerVersion(srv, filepath.Join(dir, "server.db"))
+	from, err := checkServerVersion(srv, filepath.Join(dir, "server.db"))
 	if err != nil {
 		srv.Close()
 		return nil, err
 	}
-	if migrate {
+	migrate := from != 0
+	var steps string
+	if from == 2 {
 		// v0.19 → v0.20: membership times, filled from the space files below.
-		if _, err := srv.Exec(`ALTER TABLE visitor_spaces ADD COLUMN since INTEGER; ALTER TABLE visitor_spaces ADD COLUMN changed INTEGER;`); err != nil {
+		steps += `ALTER TABLE visitor_spaces ADD COLUMN since INTEGER; ALTER TABLE visitor_spaces ADD COLUMN changed INTEGER;`
+	}
+	if from == 2 || from == 3 {
+		// v0.27: who may create spaces. Everyone who had an identity keeps doing so.
+		steps += `ALTER TABLE visitors ADD COLUMN creator INTEGER NOT NULL DEFAULT 0; UPDATE visitors SET creator = 1;`
+	}
+	if steps != "" {
+		if _, err := srv.Exec(steps); err != nil {
 			srv.Close()
 			return nil, fmt.Errorf("migrate %s: %w", filepath.Join(dir, "server.db"), err)
 		}

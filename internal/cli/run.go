@@ -44,7 +44,7 @@ Signing in (the first command that needs it makes this machine's key, ES256):
 Sharing (levels: read < post < all < owner; banned keeps someone out):
   cubby invite new <space> [--access L] [--link URL] mint an invite: any number of uses, 7 days
   cubby join <link> | join <space> <invite>          redeem an invite on this machine
-  cubby join <enr_... code>                          get in with an enrollment code (invite-only servers)
+  cubby join <enr_... code>                          an enrollment code: lets you start spaces
   cubby settings <space> | invite ls|set|rm | member ls|set|rm
   cubby drop <space>
 

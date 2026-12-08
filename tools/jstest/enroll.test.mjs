@@ -1,6 +1,7 @@
-// An invite-only server: a new browser gets in through an invite, an
-// enrollment link (#enroll=) or a pairing link (#pair=), and nothing else.
-// Also db.claim(). S is the invite-only server, CODE an enrollment code.
+// A server where only invited people start spaces: guests write in open
+// spaces; an invite, an enrollment link (#enroll=) or a pairing link
+// (#pair=) lets a browser start spaces. Also db.claim(). S is that server,
+// CODE and CODE2 enrollment codes.
 const S = process.env.S
 // A page address kv.js reads #enroll= and #pair= from.
 const page = { hash: "", pathname: "/app/", search: "", get href() { return "https://example.com" + this.pathname + this.search + this.hash } }
@@ -10,24 +11,36 @@ const { kv, visitor, KvError } = await import(process.env.MOD)
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1) } }
 const opt = (k, extra = {}) => ({ server: S, keyName: k, ...extra })
 
-// No way in: a clear error.
-const e1 = await visitor(opt("stranger")).createSpace().catch(e => e)
-assert(e1 instanceof KvError && e1.code === "enroll_required" && e1.status === 403, "stranger " + e1?.code)
+// A guest: registers freely, can't start a space.
+const guest = visitor(opt("stranger"))
+const e1 = await guest.createSpace().catch(e => e)
+assert(e1 instanceof KvError && e1.code === "create_not_allowed" && e1.status === 403, "stranger " + e1?.code)
+const guestId = await guest.id()
 
-// An enrollment link.
+// An enrollment link upgrades the visitor this device already is.
 page.hash = "#space=x-y&enroll=" + process.env.CODE
+const { space: guestSpace } = await guest.createSpace()
+assert(guestSpace && (await guest.id()) === guestId, "guest upgraded in place")
+assert(page.hash === "#space=x-y", "enroll taken from the address: " + page.hash)
+
+// A used one: a notice, and the new browser is still a guest.
+page.hash = "#enroll=" + process.env.CODE2
 const anna = visitor(opt("anna"))
 const annaId = await anna.id()
-assert(/^u_/.test(annaId), "anna id " + annaId)
-assert(page.hash === "#space=x-y", "enroll taken from the address: " + page.hash)
-const { space } = await anna.createSpace({ prefix: "club" })
+assert(/^u_/.test(annaId) && page.hash === "", "anna id " + annaId)
+const { space } = await anna.createSpace({ prefix: "club", anyone: "post" })
+page.hash = "#enroll=" + process.env.CODE2
+const late = visitor(opt("late"))
+await late.id()
+const e2 = await late.createSpace().catch(e => e)
+assert(e2?.code === "create_not_allowed", "used code leaves a guest " + e2?.code)
 
-// A used one fails with its own error.
-page.hash = "#enroll=" + process.env.CODE
-const e2 = await visitor(opt("late")).id().catch(e => e)
-assert(e2?.code === "enroll_code_invalid", "used code " + e2?.code)
+// A guest writes in an open space from a bare link.
+const voter = kv(space, opt("voter"))
+await voter.by("me").set("vote", "tacos")
+assert((await voter.by("me").get("vote")).value === "tacos", "guest vote")
 
-// An invite link: the new browser registers through it and joins.
+// An invite link: the new browser registers through it, joins, and may start spaces.
 const club = kv(space, opt("anna"))
 await club.shared.set("title", "Club")
 const { invite } = await club.invites.create({ access: "all" })
@@ -35,13 +48,12 @@ const bob = kv(space, opt("bob"))
 const me = await bob.open({ invite })
 assert(me.access === "all" && me.invite.status === "redeemed", "bob open " + JSON.stringify(me))
 assert((await bob.shared.get("title")).value === "Club", "bob reads")
-const bobsOwn = await visitor(opt("bob")).createSpace()
-assert(bobsOwn.space, "bob creates a space")
+assert((await visitor(opt("bob")).createSpace()).space, "bob creates a space")
 
 // A bad invite on a new browser: a notice status, no throw, no visitor.
 const carol = kv(space, opt("carol"))
 const m2 = await carol.open({ invite: "inv_" + "a".repeat(43) })
-assert(m2.access === "none" && m2.invite.status === "invalid" && m2.id === null, "carol " + JSON.stringify(m2))
+assert(m2.access === "post" && m2.invite.status === "invalid" && m2.id === null, "carol " + JSON.stringify(m2))
 
 // A pairing link opened on a new browser makes it that visitor.
 const link = await anna.pair()

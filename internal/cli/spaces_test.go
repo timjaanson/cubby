@@ -14,7 +14,7 @@ import (
 
 func TestCLISpacesAndBatch(t *testing.T) {
 	cfg := config.Default()
-	cfg.Server.Enroll = config.EnrollOpen
+	cfg.Server.Create = config.CreateAnyone
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)

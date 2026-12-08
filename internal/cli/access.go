@@ -111,8 +111,7 @@ func (c *client) join(f *flags) error {
 	if err != nil {
 		return err
 	}
-	// A CLI without a device yet comes in through the invite, which an
-	// invite-only server needs.
+	// A CLI without a device yet registers through the invite.
 	if c.apiKey == "" && c.signer == nil {
 		s, err := auth.NewSigner()
 		if err != nil {
@@ -144,16 +143,18 @@ func enrollArg(s string) string {
 	return ""
 }
 
-// enroll makes this CLI a new visitor with an enrollment code and prints
-// its ID.
+// enroll uses an enrollment code: this CLI's visitor may create spaces from
+// now on, made first if there's none yet. Prints the visitor ID.
 func (c *client) enroll(code string) error {
-	if c.apiKey != "" || c.signer != nil {
-		id, _ := c.visitorID()
-		return &cliError{code: 5, err: "already_registered", msg: "this CLI already is visitor " + id + " on " + c.server + "; an enrollment code makes a new one. Give it to the new device instead."}
+	if c.apiKey != "" {
+		return &cliError{code: 5, err: "api_key_not_allowed", msg: "an enrollment code is for a device key, not an API key"}
 	}
-	s, err := auth.NewSigner()
-	if err != nil {
-		return err
+	s := c.signer
+	if s == nil {
+		var err error
+		if s, err = auth.NewSigner(); err != nil {
+			return err
+		}
 	}
 	if err := c.register(s, map[string]string{"enroll": code}); err != nil {
 		return err

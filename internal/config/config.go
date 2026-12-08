@@ -77,9 +77,9 @@ type Config struct {
 		TrustedProxies []string `toml:"trusted_proxies"`
 		RateLimits     *bool    `toml:"rate_limits"`
 		PublicURL      string   `toml:"public_url"`
-		// Enroll says who may become a visitor: "invite" (default) takes a
-		// space invite or an admin enrollment code, "open" takes anyone.
-		Enroll string `toml:"enroll"`
+		// Create says who may create spaces: "invited" (default) is visitors
+		// who redeemed an invite or an enrollment code, "anyone" is anyone.
+		Create string `toml:"create"`
 	} `toml:"server"`
 	Retention struct {
 		VisitorIdleTTL      Duration `toml:"visitor_idle_ttl"`
@@ -126,7 +126,7 @@ func Default() *Config {
 	c := &Config{}
 	c.Server.Listen = DefaultListen
 	c.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
-	c.Server.Enroll = EnrollInvite
+	c.Server.Create = CreateInvited
 	c.Retention.VisitorIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.EmptyVisitorIdleTTL = Duration(30 * 24 * time.Hour)
 	c.Retention.SpaceIdleTTL = Duration(400 * 24 * time.Hour)
@@ -199,8 +199,8 @@ func Load(path string) (*Config, error) {
 		}
 		c.Trusted = append(c.Trusted, pfx)
 	}
-	if c.Server.Enroll != EnrollInvite && c.Server.Enroll != EnrollOpen {
-		return nil, fmt.Errorf("config %s: enroll is \"invite\" or \"open\"", path)
+	if c.Server.Create != CreateInvited && c.Server.Create != CreateAnyone {
+		return nil, fmt.Errorf("config %s: create is \"invited\" or \"anyone\"", path)
 	}
 	if c.Limits.MaxPointSize < 1 || c.Limits.MaxSeriesPoints < 1 {
 		return nil, fmt.Errorf("config %s: max_point_size and max_series_points must be positive", path)
@@ -267,22 +267,13 @@ func Load(path string) (*Config, error) {
 }
 
 const (
-	EnrollInvite = "invite"
-	EnrollOpen   = "open"
+	CreateInvited = "invited"
+	CreateAnyone  = "anyone"
 )
 
-// InviteOnly: new visitors need a space invite or an enrollment code.
-func (c *Config) InviteOnly() bool { return c.Server.Enroll != EnrollOpen }
-
-// EmptyVisitorTTL is how long a visitor with nothing stored and no space
-// may stay idle. On an invite-only server every visitor was let in on
-// purpose, so it's the normal visitor idle time.
-func (c *Config) EmptyVisitorTTL() Duration {
-	if c.InviteOnly() {
-		return c.Retention.VisitorIdleTTL
-	}
-	return c.Retention.EmptyVisitorIdleTTL
-}
+// CreatorsOnly: creating a space needs a visitor who redeemed an invite or
+// an enrollment code.
+func (c *Config) CreatorsOnly() bool { return c.Server.Create != CreateAnyone }
 
 func (c *Config) RateLimitsOn() bool {
 	return c.Server.RateLimits == nil || *c.Server.RateLimits

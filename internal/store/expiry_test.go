@@ -14,7 +14,7 @@ import (
 func testStore(t *testing.T) (*Store, string, string) {
 	t.Helper()
 	cfg := config.Default()
-	cfg.Server.Enroll = config.EnrollOpen
+	cfg.Server.Create = config.CreateAnyone
 	cfg.Server.DataDir = t.TempDir()
 	s, err := Open(cfg)
 	if err != nil {

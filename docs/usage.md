@@ -12,7 +12,7 @@ space                 notes-cedar-pilot-mango-frost    owners, settings, invites
 ```
 
 - A **visitor** is an anonymous identity (`u_...`). A visitor has one or more **devices**, each a key pair. The private key never leaves the device; requests carry a token signed with it that lasts at most an hour.
-- A server is **invite-only** unless its operator opened it. A new device gets in through an invite link, a device link from one of your own devices, or an enrollment code from the operator, and nothing else. Once in, a visitor creates spaces and invites like anyone. See [New devices](#new-devices).
+- Anyone can read and write where a space allows. **Starting a space** is different: by default a visitor may start spaces only after redeeming an invite (any level, any space) or an enrollment code from the operator. Until then they're a guest. Paired devices are the same visitor, so they can too. See [New devices](#new-devices).
 - Everyone in a space has one **level**:
 
 | Level | May |
@@ -42,8 +42,6 @@ Leave a space private unless the user said strangers should see or change it. "F
 | a public page only they write | `read` | none |
 | a poll, quiz or sign-up strangers answer | `post` | invites for co-editors |
 | a public room anyone with the link writes in | `all` | the page URL |
-
-On an invite-only server (the default) strangers without an identity can read an open space but not write to it: `anyone: "post"` and `"all"` reach people who came in through some invite. For a public poll there, share an invite link with `access: "post"` rather than the bare page.
 
 Where data goes is the other choice pages get wrong:
 
@@ -113,7 +111,7 @@ await you.id()                                   // your visitor ID, made if thi
 
 ### New devices
 
-On an invite-only server (the default) a browser that has never been here can read open spaces and redeem an invite link, but it can't create a space: registering answers 403 `enroll_required`, and kv.js shows a [notice](#page-notices). This hits every page that creates spaces the moment its person opens it on a phone or a second computer. A page that creates spaces gives a new browser a way in:
+A browser that has never been here is a guest: it reads and writes wherever a space's `anyone` allows, redeems invite links, and votes in a poll from a bare link. What it can't do on a default server is start a space: `createSpace()` answers 403 `create_not_allowed`, and kv.js shows a [notice](#page-notices). This hits every page that starts spaces the moment its person opens it on a phone or a second computer. A page that starts spaces gives a new browser a way in:
 
 | Who is opening it | Way in | What the page needs |
 |---|---|---|
@@ -121,13 +119,13 @@ On an invite-only server (the default) a browser that has never been here can re
 | the same person, from another device | a device link: `#pair=CODE` | `<cubby-share>` (its "Link a device" button), or `visitor().pair()` and show `p.url` |
 | someone new to the server | an enrollment link: `#enroll=CODE` from `cubby admin enroll` | nothing: kv.js uses it |
 
-A browser with no identity opened from a `#pair=` or `#enroll=` link uses it on its first signed request, `db.open()` included, and removes it from the address. A browser that already has an identity ignores `#pair=` (accepting it would replace that identity; see [Devices](#devices-and-backup-keys)).
+kv.js uses `#enroll=` on the first signed request, `db.open()` included, for a new browser and for one that already is a guest, and removes it from the address. A browser with no identity opened from a `#pair=` link becomes that visitor the same way. A browser that already has an identity ignores `#pair=` (accepting it would replace that identity; see [Devices](#devices-and-backup-keys)). `GET /v1/me` says `creator: true` once a visitor may start spaces.
 
 ```js
 try {
   space = (await visitor().createSpace({ prefix: "board" })).space
 } catch (err) {
-  if (err.code !== "enroll_required") throw err
+  if (err.code !== "create_not_allowed") throw err
   showHowToGetIn()   // "Open this page on a device where you use it, and link this one. Or ask for an invite."
 }
 ```
@@ -349,14 +347,14 @@ await db.shared.add("m1", { temp: 21.4 }, { t: reading.time, ttl: "14d" })   // 
 | `no_visitor` | `db.to(id)` with an ID nobody has | |
 | `version_conflict` | `ifVersion` didn't match | read again; `update()` does this for you |
 | `bad_batch` | a batch write that isn't one set, delete or add; `details.index` names it | |
-| `enroll_required` | a new device on an invite-only server, without an invite or code | give it a way in: [New devices](#new-devices) |
+| `create_not_allowed` | starting a space as a guest, where the server lets only invited people | give it a way in: [New devices](#new-devices) |
 | `enroll_code_invalid` | an enrollment code that's wrong, used or expired | ask the operator for a new one |
 
 kv.js handles token errors itself: a wrong clock is corrected from the server's time, and a signed-out key registers again as a new visitor.
 
 ## Page notices
 
-In a page, kv.js shows one small notice when `db.open()` couldn't use an invite link, or when this browser can't register on an invite-only server (`enroll_required`: "This browser isn't set up here yet"; `enroll_code_invalid`: "This sign-up link doesn't work"), and nothing else. It loads `ui.js` from next to `kv.js` only then; outside a page (Node, workers) nothing loads.
+In a page, kv.js shows one small notice when `db.open()` couldn't use an invite link, when `createSpace()` is refused (`create_not_allowed`: "You can't start a space here yet"), or when an enrollment link fails (`enroll_code_invalid`: "This sign-up link doesn't work"), and nothing else. It loads `ui.js` from next to `kv.js` only then; outside a page (Node, workers) nothing loads.
 
 | `me.invite` | notice |
 |---|---|
@@ -412,8 +410,8 @@ Signing in, sharing and devices:
 cubby token [--ttl 10m]                          # a JWT for curl, 1 hour by default
 cubby invite new <space> [--access post] [--uses 1] [--ttl 1d] [--link URL]
 cubby invite new <space> --access owner          # one use, at most 7 days
-cubby join <link>                                # or: cubby join <space> <invite>; on a new machine this is how it gets in
-cubby join enr_...                               # an enrollment code from the operator: a new visitor, no space
+cubby join <link>                                # or: cubby join <space> <invite>; also lets you start spaces
+cubby join enr_...                               # an enrollment code from the operator: lets you start spaces
 cubby settings <space> --anyone read | member ls|set|rm | invite ls|set|rm | drop <space>
 cubby device pair                                # prints a code and waits
 cubby device accept K7M2X-9Q4PA                  # on the other machine

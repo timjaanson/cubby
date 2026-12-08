@@ -12,18 +12,20 @@ import (
 	"github.com/timjaanson/cubby/internal/store"
 )
 
-func inviteOnly(c *config.Config) { c.Server.Enroll = config.EnrollInvite }
+func creatorsOnly(c *config.Config) { c.Server.Create = config.CreateInvited }
 
-// register signs up a new key with body and returns the status, the
-// answer, a token for the key and the key.
-func (c *tc) register(body string) (int, string, string, *auth.Signer) {
+// register signs up a key with body (a new one unless s is given) and
+// returns the status, the answer and a token for the key.
+func (c *tc) register(body string, s *auth.Signer) (int, string, string) {
 	c.t.Helper()
-	s, err := auth.NewSigner()
-	if err != nil {
-		c.t.Fatal(err)
+	if s == nil {
+		var err error
+		if s, err = auth.NewSigner(); err != nil {
+			c.t.Fatal(err)
+		}
 	}
 	st, _, b := c.req("POST", "/v1/visitors", body, "Authorization", "Bearer "+s.Token(c.url, 5*time.Minute, true))
-	return st, b, s.Token(c.url, time.Hour, false), s
+	return st, b, s.Token(c.url, time.Hour, false)
 }
 
 func (c *tc) admin(method, path string) (int, string) {
@@ -33,8 +35,7 @@ func (c *tc) admin(method, path string) (int, string) {
 	return rec.Code, rec.Body.String()
 }
 
-// enrolled makes a visitor through an admin enrollment code.
-func (c *tc) enrolled() (tok, id string) {
+func (c *tc) enrollCode() string {
 	c.t.Helper()
 	st, b := c.admin("POST", "/enroll?label=first")
 	var ec struct{ Code string }
@@ -42,103 +43,134 @@ func (c *tc) enrolled() (tok, id string) {
 	if st != 200 || !strings.HasPrefix(ec.Code, "enr_") {
 		c.t.Fatalf("enroll: %d %s", st, b)
 	}
-	st, b, tok, _ = c.register(`{"enroll":"` + ec.Code + `"}`)
-	var out struct{ ID string }
+	return ec.Code
+}
+
+// creator makes a visitor through an admin enrollment code.
+func (c *tc) creator() (tok, id string) {
+	c.t.Helper()
+	st, b, tok := c.register(`{"enroll":"`+c.enrollCode()+`"}`, nil)
+	var out struct {
+		ID      string
+		Creator bool
+	}
 	json.Unmarshal([]byte(b), &out)
-	if st != 201 {
+	if st != 201 || !out.Creator {
 		c.t.Fatalf("register with code: %d %s", st, b)
 	}
 	return tok, out.ID
 }
 
-func TestEnrollRequired(t *testing.T) {
-	c := newTest(t, inviteOnly)
-	if st, b, _, _ := c.register(``); st != 403 || errCode(b) != "enroll_required" {
-		t.Fatalf("plain register on an invite-only server: %d %s", st, b)
+func TestGuestsWriteButDontCreate(t *testing.T) {
+	c := newTest(t, creatorsOnly)
+	c.cfg.Server.RateLimits = new(bool)
+	ownerTok, _ := c.creator()
+	poll := c.create(`{"prefix":"poll","anyone":"post"}`, ownerTok)
+
+	// A stranger registers freely and votes in the open space.
+	st, b, guest := c.register(``, nil)
+	if st != 201 || !strings.Contains(b, `"creator":false`) {
+		t.Fatalf("guest register: %d %s", st, b)
 	}
-	// A key that already is a device registers again as itself.
-	st, b := c.admin("POST", "/enroll")
-	var ec struct{ Code string }
-	json.Unmarshal([]byte(b), &ec)
+	if st, _, b := c.req("PUT", "/v1/"+poll.Space+"/by/me/vote", `"tacos"`, bearer(guest)...); st != 201 {
+		t.Fatalf("guest vote: %d %s", st, b)
+	}
+	// But can't start a space.
+	if st, _, b := c.req("POST", "/v1/spaces", ``, bearer(guest)...); st != 403 || errCode(b) != "create_not_allowed" {
+		t.Fatalf("guest create: %d %s", st, b)
+	}
+	if _, _, b := c.req("GET", "/v1/me", ``, bearer(guest)...); !strings.Contains(b, `"creator":false`) {
+		t.Fatalf("me: %s", b)
+	}
+	// Redeeming any invite makes them a creator.
+	_, inv := c.mint(poll.Space, ownerTok, `{"access":"read"}`)
+	if st, _, b := c.join(poll.Space, inv, guest); st != 200 {
+		t.Fatalf("join: %d %s", st, b)
+	}
+	c.create(``, guest)
+
+	// On a server that lets anyone create, a plain visitor can.
+	any := newTest(t)
+	tok, _ := any.anon()
+	any.create(``, tok)
+}
+
+func TestEnrollCodes(t *testing.T) {
+	c := newTest(t, creatorsOnly)
+	code := c.enrollCode()
+	// A guest's own key upgrades with the code, keeping its visitor.
 	s, _ := auth.NewSigner()
-	reg := func(body string) (int, string) {
-		st, _, b := c.req("POST", "/v1/visitors", body, "Authorization", "Bearer "+s.Token(c.url, 5*time.Minute, true))
-		return st, b
+	_, b, tok := c.register(``, s)
+	var g struct{ ID string }
+	json.Unmarshal([]byte(b), &g)
+	if st, b, _ := c.register(`{"enroll":"`+code+`"}`, s); st != 200 || !strings.Contains(b, g.ID) || !strings.Contains(b, `"creator":true`) {
+		t.Fatalf("upgrade: %d %s", st, b)
 	}
-	if st, b = reg(`{"enroll":"` + ec.Code + `"}`); st != 201 {
-		t.Fatalf("with code: %d %s", st, b)
-	}
-	if st, b = reg(``); st != 200 {
-		t.Fatalf("again, no code: %d %s", st, b)
-	}
-	// The code was used once.
-	if st, b, _, _ := c.register(`{"enroll":"` + ec.Code + `"}`); st != 404 || errCode(b) != "enroll_code_invalid" {
+	c.create(``, tok)
+	// Used once; a creator sending another code leaves it unused.
+	if st, b, _ := c.register(`{"enroll":"`+code+`"}`, nil); st != 404 || errCode(b) != "enroll_code_invalid" {
 		t.Fatalf("code used twice: %d %s", st, b)
 	}
-	if st, b, _, _ := c.register(`{"enroll":"enr_nope"}`); st != 404 || errCode(b) != "enroll_code_invalid" {
+	code2 := c.enrollCode()
+	if st, _, _ := c.register(`{"enroll":"`+code2+`"}`, s); st != 200 {
+		t.Fatalf("creator with a code: %d", st)
+	}
+	if st, _, _ := c.register(`{"enroll":"`+code2+`"}`, nil); st != 201 {
+		t.Fatal("the code was spent on someone who didn't need it")
+	}
+	if st, b, _ := c.register(`{"enroll":"enr_nope"}`, nil); st != 404 || errCode(b) != "enroll_code_invalid" {
 		t.Fatalf("junk code: %d %s", st, b)
 	}
-	if st, b, _, _ := c.register(`{"invite":"inv_x"}`); st != 400 {
+	if st, b, _ := c.register(`{"invite":"inv_x"}`, nil); st != 400 {
 		t.Fatalf("invite without space: %d %s", st, b)
-	}
-	// Pairing still adds devices to an existing visitor.
-	tok, id := c.enrolled()
-	st, _, b = c.req("POST", "/v1/me/pairing-codes", ``, bearer(tok)...)
-	var pc struct{ Code string }
-	json.Unmarshal([]byte(b), &pc)
-	s2, _ := auth.NewSigner()
-	st, _, b = c.req("POST", "/v1/pair", `{"code":"`+pc.Code+`"}`, "Authorization", "Bearer "+s2.Token(c.url, 5*time.Minute, true))
-	if st != 201 || !strings.Contains(b, id) {
-		t.Fatalf("pair on an invite-only server: %d %s", st, b)
 	}
 }
 
-func TestEnrollThroughInvite(t *testing.T) {
-	c := newTest(t, inviteOnly)
+func TestCreatorTree(t *testing.T) {
+	c := newTest(t, creatorsOnly)
 	c.cfg.Server.RateLimits = new(bool)
-	ownerTok, owner := c.enrolled()
+	ownerTok, owner := c.creator()
 	sp := c.create(`{"prefix":"club"}`, ownerTok)
 	_, inv := c.mint(sp.Space, ownerTok, `{"access":"post"}`)
 
-	st, b, aTok, _ := c.register(`{"space":"` + sp.Space + `","invite":"` + inv + `"}`)
-	if st != 201 {
+	// Registering with an invite joins and makes a creator in one step.
+	st, b, aTok := c.register(`{"space":"`+sp.Space+`","invite":"`+inv+`"}`, nil)
+	var a struct {
+		ID      string
+		Creator bool
+	}
+	json.Unmarshal([]byte(b), &a)
+	if st != 201 || !a.Creator {
 		t.Fatalf("register with invite: %d %s", st, b)
 	}
-	var a struct{ ID string }
-	json.Unmarshal([]byte(b), &a)
 	if st, _, b := c.req("GET", "/v1/"+sp.Space, ``, bearer(aTok)...); st != 200 || !strings.Contains(b, `"access":"post"`) {
 		t.Fatalf("member after registering: %d %s", st, b)
 	}
-	// Joining again with the same invite changes nothing.
-	if st, _, b := c.join(sp.Space, inv, aTok); st != 200 {
-		t.Fatalf("join after register: %d %s", st, b)
-	}
-	// A visitor who came in through an invite creates spaces like anyone.
 	aSpace := c.create(``, aTok)
 	_, inv2 := c.mint(aSpace.Space, aTok, ``)
-	st, b, _, _ = c.register(`{"space":"` + aSpace.Space + `","invite":"` + inv2 + `"}`)
+	bTok, _ := c.anon()
+	if st, _, b := c.join(aSpace.Space, inv2, bTok); st != 200 {
+		t.Fatalf("b joins: %d %s", st, b)
+	}
+	_, _, b = c.req("GET", "/v1/me", ``, bearer(bTok)...)
 	var bb struct{ ID string }
 	json.Unmarshal([]byte(b), &bb)
-	if st != 201 {
-		t.Fatalf("second level: %d %s", st, b)
-	}
 
-	// A bad invite or space makes no visitor.
-	_, before := c.store.VisitorCounts()
+	// A bad invite makes no visitor.
+	all, _ := c.store.VisitorCounts()
 	for _, body := range []string{
 		`{"space":"` + sp.Space + `","invite":"inv_` + strings.Repeat("a", 43) + `"}`,
 		`{"space":"gone-cedar-pilot-mango-frost","invite":"` + inv + `"}`,
 	} {
-		if st, b, _, _ := c.register(body); st != 404 || errCode(b) != "invite_invalid" {
+		if st, b, _ := c.register(body, nil); st != 404 || errCode(b) != "invite_invalid" {
 			t.Fatalf("bad invite %s: %d %s", body, st, b)
 		}
 	}
-	all, after := c.store.VisitorCounts()
-	if after != before || all != 3 {
-		t.Fatalf("visitors after bad invites: %d (%d storing, was %d)", all, after, before)
+	if after, _ := c.store.VisitorCounts(); after != all {
+		t.Fatalf("visitors after bad invites: %d, was %d", after, all)
 	}
 
-	// The tree, from the bottom: b <- a <- owner (code).
+	// The tree from the bottom: b <- a <- owner (code).
 	st, b = c.admin("GET", "/visitors/"+bb.ID+"/tree")
 	var tr struct{ Chain, Below []store.Enrolled }
 	json.Unmarshal([]byte(b), &tr)
@@ -146,8 +178,7 @@ func TestEnrollThroughInvite(t *testing.T) {
 		tr.Chain[2].Via != store.ViaCode || tr.Chain[2].CodeLabel != "first" || len(tr.Below) != 0 {
 		t.Fatalf("tree up: %d %s", st, b)
 	}
-	// From the top: a at depth 1, b at depth 2.
-	st, b = c.admin("GET", "/visitors/"+owner+"/tree")
+	_, b = c.admin("GET", "/visitors/"+owner+"/tree")
 	json.Unmarshal([]byte(b), &tr)
 	if len(tr.Below) != 2 || tr.Below[0].Visitor != a.ID || tr.Below[0].Depth != 1 || tr.Below[1].Visitor != bb.ID || tr.Below[1].Depth != 2 {
 		t.Fatalf("tree down: %s", b)
@@ -166,26 +197,5 @@ func TestEnrollThroughInvite(t *testing.T) {
 	}
 	if st, b := c.admin("GET", "/visitors/u_aaaaaaaaaaaaaaaa/tree"); st != 404 {
 		t.Fatalf("unknown visitor tree: %d %s", st, b)
-	}
-}
-
-// On an open server, registering with an invite joins too and is
-// recorded; a failed invite still refuses, so the page sees why.
-func TestOpenEnrollRecords(t *testing.T) {
-	c := newTest(t)
-	tok, id := c.anon()
-	sp := c.create(``, tok)
-	_, inv := c.mint(sp.Space, tok, ``)
-	st, b, _, _ := c.register(`{"space":"` + sp.Space + `","invite":"` + inv + `"}`)
-	var out struct{ ID string }
-	json.Unmarshal([]byte(b), &out)
-	if st != 201 {
-		t.Fatalf("%d %s", st, b)
-	}
-	_, b = c.admin("GET", "/visitors/"+out.ID+"/tree")
-	var tr struct{ Chain []store.Enrolled }
-	json.Unmarshal([]byte(b), &tr)
-	if len(tr.Chain) != 2 || tr.Chain[0].Via != store.ViaInvite || tr.Chain[1].Visitor != id || tr.Chain[1].Via != store.ViaOpen {
-		t.Fatalf("open tree: %s", b)
 	}
 }

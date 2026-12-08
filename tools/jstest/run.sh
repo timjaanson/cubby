@@ -8,7 +8,7 @@
 #   devices.test.mjs pairing codes, accept, sign out
 #   spaces.test.mjs visitor().spaces() and db.batch()
 #   qr.test.mjs   share.js's QR encoder, decoded back with jsQR
-#   enroll.test.mjs an invite-only server: invite, #enroll= and #pair= ways in; db.claim()
+#   enroll.test.mjs only invited people start spaces: guests, invite, #enroll=, #pair=; db.claim()
 # Needs Go, Node 20+ and npm. Nothing here goes into the binary.
 set -eu
 cd "$(dirname "$0")"
@@ -19,9 +19,10 @@ trap 'kill $pid $pid2 2>/dev/null; rm -rf "$tmp"' EXIT
 (cd ../.. && go build -o "$tmp/cubby" .)
 port=28990
 # Every check makes its own visitors, more than the default limit per address,
-# and without invites, so this server is open. enroll.test.mjs gets an
-# invite-only one, on the port below (28991 is for the browser checks).
-printf '[server]\nenroll = "open"\n[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/cubby.toml"
+# and they start spaces without invites, so this server lets anyone.
+# enroll.test.mjs gets one with the default, on the port below (28991 is
+# for the browser checks).
+printf '[server]\ncreate = "anyone"\n[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/cubby.toml"
 "$tmp/cubby" serve -p $port --data "$tmp/data" --config "$tmp/cubby.toml" --quiet &
 pid=$!
 sleep 1
@@ -41,4 +42,5 @@ printf '[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/invite.toml"
 pid2=$!
 sleep 1
 code=$("$tmp/cubby" admin enroll --data "$tmp/data2" 2>/dev/null)
-S=http://localhost:$((port - 1)) CODE=$code MOD="$tmp/kv.mjs" node enroll.test.mjs
+code2=$("$tmp/cubby" admin enroll --data "$tmp/data2" 2>/dev/null)
+S=http://localhost:$((port - 1)) CODE=$code CODE2=$code2 MOD="$tmp/kv.mjs" node enroll.test.mjs

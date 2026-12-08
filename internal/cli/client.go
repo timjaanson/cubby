@@ -81,7 +81,7 @@ func exitFor(code string, status int) int {
 		return 1
 	case "version_conflict", "too_late":
 		return 2
-	case "no_access", "owner_only", "not_yours", "invite_invalid", "missing_token", "unknown_key", "bad_token", "bad_signature", "token_expired", "token_not_yet_valid", "wrong_audience", "invalid_api_key", "api_key_not_allowed", "api_key_space", "banned", "enroll_required", "enroll_code_invalid":
+	case "no_access", "owner_only", "not_yours", "invite_invalid", "missing_token", "unknown_key", "bad_token", "bad_signature", "token_expired", "token_not_yet_valid", "wrong_audience", "invalid_api_key", "api_key_not_allowed", "api_key_space", "banned", "create_not_allowed", "enroll_code_invalid":
 		return 3
 	case "rate_limited", "stored_limit", "space_limit", "too_many_watches", "visitor_quota_exceeded", "space_quota_exceeded", "server_full":
 		return 4
@@ -130,7 +130,7 @@ func (c *client) ensureDevice() error {
 
 // register makes s a new visitor's first device on the server and saves it.
 // with adds an invite ({"space", "invite"}) or enrollment code ({"enroll"}),
-// which an invite-only server needs.
+// either of which lets the visitor start spaces. A known key may send a code.
 func (c *client) register(s *auth.Signer, with map[string]string) error {
 	host, _ := os.Hostname()
 	in := map[string]string{"label": strings.TrimSpace("cubby CLI on " + firstNonEmpty(host, runtime.GOOS))}

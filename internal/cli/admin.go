@@ -27,8 +27,8 @@ const adminUsage = `cubby admin <command> [--data DIR]
   owner <space> <visitor>
                     make a visitor an owner, for a space whose owners lost every device
   enroll [--ttl D] [--label L]
-                    a one-use code that lets one new visitor in (7 days unless --ttl)
-  tree <visitor>    how a visitor got in, all the way up, and everyone they brought in
+                    a one-use code that lets one visitor start spaces (7 days unless --ttl)
+  tree <visitor>    how a visitor came to start spaces, all the way up, and everyone they invited
   purge <visitor>   delete a visitor with their devices, data and memberships
   stats             totals, visitors and the largest spaces
   cleanup           run the hourly cleanup now
@@ -197,7 +197,7 @@ func cmdAdmin(args []string) int {
 				return err
 			}
 			fmt.Println(out.Code)
-			fmt.Fprintf(os.Stderr, "%s, one use, until %s. On the new device: cubby join %s (CLI),\nor any page that loads kv.js from this server, opened with #enroll=%s at the end of its address.\n",
+			fmt.Fprintf(os.Stderr, "%s, one use, until %s. It lets one person start spaces: cubby join %s (CLI),\nor any page that loads kv.js from this server, opened with #enroll=%s at the end of its address.\n",
 				out.ID, time.UnixMilli(out.Expires).Format("2006-01-02 15:04"), out.Code, out.Code)
 			return nil
 		case "tree":
@@ -283,10 +283,8 @@ func describeEnrolled(e store.Enrolled) string {
 		if e.CodeLabel != "" {
 			how += " (" + e.CodeLabel + ")"
 		}
-	case store.ViaOpen:
-		how = "open registration"
 	default:
-		how = "from before enrollments were recorded"
+		how = "no record: from before v0.27, or never invited"
 	}
 	line := e.Visitor + "  " + how
 	if e.Created > 0 {

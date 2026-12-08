@@ -1,7 +1,8 @@
-// An invite-only server in a browser: a new browser is refused with a
-// notice, gets in through #enroll=, and the share panel's "Link a device"
-// link makes another browser the same visitor. Run against a fresh local
-// server on 28991 with the default enroll = "invite", the code put in:
+// A server where only invited people start spaces, in a browser: a new
+// browser's createSpace() is refused with a notice, #enroll= lets the same
+// visitor start spaces, and the share panel's "Link a device" link makes
+// another browser that visitor. Run against a fresh local server on 28991
+// with the default create = "invited", the code put in:
 // code=$(cubby admin enroll --data DIR) && sed "s/ENROLL_CODE/$code/" tools/jstest/enroll.browser.js > /tmp/enroll.js
 // playwright-cli -s=enroll open && playwright-cli -s=enroll run-code --filename=/tmp/enroll.js
 async page => {
@@ -15,12 +16,13 @@ async page => {
     const { visitor } = await import(base + '/kv.js')
     try { await visitor({ server: base, keyName: 'enroll-check' }).createSpace(); return 'created' } catch (e) { return e.code }
   }, base)
-  if (refused !== 'enroll_required') throw Error('a new browser got in: ' + refused)
+  if (refused !== 'create_not_allowed') throw Error('a new browser started a space: ' + refused)
   await page.locator('cubby-notice').waitFor()
   const notice = await page.evaluate(() => document.querySelector('cubby-notice').shadowRoot.querySelector('.title').textContent)
-  if (!/isn't set up here yet/.test(notice)) throw Error('notice ' + notice)
+  if (!/can't start a space here yet/.test(notice)) throw Error('notice ' + notice)
 
-  // The enrollment link: kv.js takes the code from the address.
+  // The enrollment link: kv.js takes the code from the address and upgrades
+  // the guest this browser already is.
   await page.goto(base + '/health#enroll=' + code)
   const space = await page.evaluate(async base => {
     const { visitor } = await import(base + '/kv.js')
@@ -39,7 +41,7 @@ async page => {
     document.body.append(el)
   }, { base, space })
   // share.js uses the default key name, so this page's own visitor is a
-  // second one: enroll it too, through an invite from the first.
+  // second one: make it an owner through an invite from the first.
   const invite = await page.evaluate(async ({ base, space }) => {
     const { kv } = await import(base + '/kv.js')
     return (await kv(space, { server: base, keyName: 'enroll-check' }).invites.create({ access: 'owner', uses: 1 })).invite

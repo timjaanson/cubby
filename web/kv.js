@@ -39,13 +39,14 @@
 // visitor().backup() somewhere safe. Your spaces on every device:
 // visitor().spaces().
 //
-// New devices: servers are invite-only unless the operator opened them. A
-// browser that was never here gets in through an invite link, a device
-// link from one of your own devices (#pair=..., from visitor().pair() or
-// <cubby-share>'s "Link a device"), or #enroll=... from the operator.
-// Otherwise createSpace() throws enroll_required and a notice explains. A
-// page that creates spaces must offer one of these: put <cubby-share> in
-// it, or a "use on another device" button. See "New devices" in usage.md.
+// Starting spaces: anyone can read and write where a space allows, but a
+// server may let only invited people start spaces (the default). A browser
+// that never redeemed an invite gets create_not_allowed from createSpace()
+// and a notice explains. Ways in: an invite link, a device link from one of
+// your own devices (#pair=..., from visitor().pair() or <cubby-share>'s
+// "Link a device"), or #enroll=... from the operator. A page that creates
+// spaces should offer one: put <cubby-share> in it, or a "use on another
+// device" button. See "New devices" in usage.md.
 //
 // First one wins, for a job several clients race for:
 //   const c = await db.claim("job.42", { ttl: "1m" })   // c.won, c.signal
@@ -306,6 +307,21 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
     }
     return tok
   }
+  // A POST signed by this device with its public key in the header, as
+  // registering and pairing need: [response, body].
+  async function signedPost(path, body) {
+    const s = await ident.signer()
+    const res = await fetchFn(server + path, {
+      method: "POST", headers: { Authorization: "Bearer " + await s.token(aud, Date.now() + skew, true, 300) },
+      body: JSON.stringify({ label: deviceLabel(), ...body }),
+    })
+    return [res, await res.json().catch(() => ({}))]
+  }
+  // An enrollment code for the visitor this device already is.
+  async function useEnroll(code) {
+    const [res, body] = await signedPost("/v1/visitors", { enroll: code })
+    if (!res.ok) enrollNotice(body.error === "enroll_code_invalid" ? body.error : "enroll_failed")
+  }
   const ident = {
     rec: null,
     fixed: false,
@@ -331,13 +347,17 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       await load()
       return signer && id ? { token: await mint(), id } : null
     },
-    // with: { space, invite } or { enroll } to register with, which an
-    // invite-only server needs for a new device. Without it, a fresh
-    // device opened from a pairing link (#pair=...) becomes that visitor,
-    // and #enroll=... in the address is used.
+    // withProof: { space, invite } to register through an invite, which also
+    // lets this visitor start spaces where the server requires that. Without
+    // it, a fresh device opened from a pairing link (#pair=...) becomes that
+    // visitor. #enroll=... in the address is used either way: on
+    // registering, or for the visitor this device already is.
     async get(withProof) {
       const cur = await ident.peek()
-      if (cur) return cur
+      if (cur) {
+        if (!given && hashParams().has("enroll")) await useEnroll(takeHashParam("enroll"))
+        return cur
+      }
       if (given) {
         // Given credentials name their visitor, or say who they are.
         const res = await fetchFn(server + "/v1/me", { headers: { Authorization: "Bearer " + await mint() } })
@@ -347,17 +367,10 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
         return { token: await mint(), id }
       }
       if (!pending) pending = (async () => {
-        const s = await ident.signer()
-        const post = async (path, body) => {
-          const res = await fetchFn(server + path, {
-            method: "POST", headers: { Authorization: "Bearer " + await s.token(aud, Date.now() + skew, true, 300) },
-            body: JSON.stringify({ label: deviceLabel(), ...body }),
-          })
-          return [res, await res.json().catch(() => ({}))]
-        }
+        await ident.signer()
         const pairCode = withProof ? null : takeHashParam("pair")
         if (pairCode) {
-          const [res, body] = await post("/v1/pair", { code: pairCode })
+          const [res, body] = await signedPost("/v1/pair", { code: pairCode })
           if (res.ok) {
             id = body.id
             await save()
@@ -370,11 +383,13 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
           const code = takeHashParam("enroll")
           if (code) proof = { enroll: code }
         }
-        const [res, body] = await post("/v1/visitors", proof || {})
-        if (!res.ok) {
-          if (body.error === "enroll_required" || body.error === "enroll_code_invalid") enrollNotice(body.error)
-          throw http(res, body)
+        let [res, body] = await signedPost("/v1/visitors", proof || {})
+        if (!res.ok && body.error === "enroll_code_invalid") {
+          // A bad code still leaves this device a visitor, who can't start spaces.
+          enrollNotice(body.error);
+          [res, body] = await signedPost("/v1/visitors", {})
         }
+        if (!res.ok) throw http(res, body)
         id = body.id
         await save()
         return { token: await mint(), id }
@@ -1146,14 +1161,15 @@ export function kv(space, opts = {}) {
       const token = "invite" in o ? o.invite : takeHashParam("invite")
       // Opened from a device or enrollment link: sign in with it first, so
       // the level below is this visitor's.
-      if (!token && !ident.fixed && (hashParams().has("pair") || hashParams().has("enroll")) && !(await ident.peek())) {
+      const h = hashParams()
+      if (!token && !ident.fixed && !ident.given && (h.has("enroll") || (h.has("pair") && !(await ident.peek())))) {
         await ident.get().catch(err => console.warn("cubby:", err.message))
       }
       let invite = null
       if (token) {
         try {
-          // A new device comes in through the invite: an invite-only
-          // server takes no other way.
+          // A new device registers through the invite, which also lets it
+          // start spaces where the server requires that.
           if (!ident.fixed && !(await ident.peek())) await ident.get({ space, invite: token })
           await call("POST", "join", { body: { invite: token } })
           invite = { status: "redeemed", reason: null }
@@ -1410,9 +1426,10 @@ function inviteNotice(me, hook) {
     .catch(err => console.warn("cubby: no invite notice:", err))
 }
 
-// Tells someone on a page why this browser can't get in: the server takes
-// new people only by invite, or the enrollment link didn't work. Once per
-// page. Hide it with cubby-notice { display: none } to show your own.
+// Tells someone on a page why this browser can't start a space: the server
+// needs an invite first (create_not_allowed), or the enrollment link didn't
+// work. Once per page. Hide it with cubby-notice { display: none } to show
+// your own.
 let enrollShown = false
 function enrollNotice(code) {
   if (enrollShown || typeof document === "undefined") return
@@ -1569,7 +1586,12 @@ export function visitor(opts = {}) {
     // words; name is a whole name of your own.
     async createSpace(o = {}) {
       checkOptions(o, ["prefix", "name", "anyone", "inviters"], "createSpace()")
-      return call("POST", "/v1/spaces", o)
+      try {
+        return await call("POST", "/v1/spaces", o)
+      } catch (err) {
+        if (err.code === "create_not_allowed") enrollNotice(err.code)
+        throw err
+      }
     },
     // One page of the spaces you belong to (own or were invited to), the
     // same on every paired device, most recently active first:

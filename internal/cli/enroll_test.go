@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,10 +11,10 @@ import (
 	"github.com/timjaanson/cubby/internal/store"
 )
 
-func cliServer(t *testing.T, enroll string) *store.Store {
+func cliServer(t *testing.T, create string) *store.Store {
 	t.Helper()
 	cfg := config.Default()
-	cfg.Server.Enroll = enroll
+	cfg.Server.Create = create
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -28,25 +27,26 @@ func cliServer(t *testing.T, enroll string) *store.Store {
 	return st
 }
 
-// On an invite-only server a fresh CLI gets in with an enrollment code or
-// an invite link, and nothing else.
-func TestCLIInviteOnly(t *testing.T) {
-	st := cliServer(t, config.EnrollInvite)
-	owner, member, stranger := t.TempDir(), t.TempDir(), t.TempDir()
-	if _, code := cli(t, stranger, "new"); code != 3 {
-		t.Fatalf("new without enrolling: %d", code)
+// Where creating needs an invite, a fresh CLI writes in open spaces as a
+// guest and starts spaces after an enrollment code or an invite.
+func TestCLICreatorsOnly(t *testing.T) {
+	st := cliServer(t, config.CreateInvited)
+	owner, member, guest := t.TempDir(), t.TempDir(), t.TempDir()
+	if _, code := cli(t, owner, "new"); code != 3 {
+		t.Fatalf("new as a guest: %d", code)
 	}
+	// The same CLI, already a guest, upgrades with a code and keeps its ID.
+	before, _ := cli(t, owner, "whoami")
 	_, code, _ := st.CreateEnrollCode("", 3600_000)
-	id, c := cli(t, owner, "join", "https://example.com/page#enroll="+code)
-	if c != 0 || !strings.HasPrefix(id, "u_") {
-		t.Fatalf("join with code: %d %q", c, id)
+	if id, c := cli(t, owner, "join", "https://example.com/page#enroll="+code); c != 0 || id != before {
+		t.Fatalf("join with code: %d %q, was %q", c, id, before)
 	}
-	if _, c := cli(t, owner, "join", code); c != 5 {
-		t.Fatalf("code on a CLI that already is a visitor: %d", c)
-	}
-	space, c := cli(t, owner, "new", "club")
+	space, c := cli(t, owner, "new", "club", "--anyone", "post")
 	if c != 0 {
 		t.Fatalf("new after enrolling: %d %q", c, space)
+	}
+	if _, c := cli(t, guest, "set", space+"/by/me/vote", "tacos"); c != 0 {
+		t.Fatalf("guest writes in an open space: %d", c)
 	}
 	link, _ := cli(t, owner, "invite", "new", space, "--access", "post", "--link", "https://example.com/")
 	if out, c := cli(t, member, "join", link); c != 0 || out != "post" {
@@ -58,7 +58,7 @@ func TestCLIInviteOnly(t *testing.T) {
 }
 
 func TestCLIClaim(t *testing.T) {
-	st := cliServer(t, config.EnrollOpen)
+	st := cliServer(t, config.CreateAnyone)
 	a, b := t.TempDir(), t.TempDir()
 	space, _ := cli(t, a, "new", "--anyone", "all")
 	key := space + "/shared/job.1"

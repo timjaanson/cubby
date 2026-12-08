@@ -83,6 +83,9 @@ func (s *Server) createSpace(c *reqCtx) error {
 	if err != nil {
 		return err
 	}
+	if !s.canCreate(id) {
+		return apierr.CreateNotAllowed
+	}
 	if err := s.spaceRate(c, id); err != nil {
 		return err
 	}
@@ -134,6 +137,9 @@ func (s *Server) join(c *reqCtx, space string, rights *access.Rights) error {
 		return err
 	}
 	s.lim.misses.remember(c.ip, space, s.lim.misses.now())
+	if err := s.store.MakeCreator(id, j.By, space, j.Invite); err != nil {
+		return err
+	}
 	settings, err := s.store.Settings(space)
 	if err != nil {
 		return err

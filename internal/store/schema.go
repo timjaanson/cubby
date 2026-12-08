@@ -3,10 +3,11 @@ package store
 // serverVersion is server.db's user_version and spaceVersion a space
 // file's. v0.19 (sign-in with device keys) started both over; older files
 // are refused, not migrated. Server version 2 (v0.19) is migrated to 3
-// (membership times in visitor_spaces). Space version 5 is migrated to 6
+// (membership times in visitor_spaces), and 3 to 4 (visitors.creator, set
+// for everyone who existed). Space version 5 is migrated to 6
 // (points.expires, for a ttl on series points).
 const (
-	serverVersion = 3
+	serverVersion = 4
 	spaceVersion  = 6
 )
 
@@ -15,7 +16,8 @@ CREATE TABLE IF NOT EXISTS visitors (
   id           TEXT PRIMARY KEY,
   created_at   INTEGER NOT NULL,           -- s
   last_seen_at INTEGER NOT NULL,           -- s, the newest of its devices
-  stored       INTEGER NOT NULL DEFAULT 0
+  stored       INTEGER NOT NULL DEFAULT 0,
+  creator      INTEGER NOT NULL DEFAULT 0  -- may create spaces: came in through an invite or code
 );
 -- A device is a public key. A visitor has one or more.
 CREATE TABLE IF NOT EXISTS devices (
@@ -69,13 +71,13 @@ CREATE TABLE IF NOT EXISTS visitor_spaces (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS visitor_spaces_by_space ON visitor_spaces (space);
 CREATE INDEX IF NOT EXISTS visitor_spaces_by_changed ON visitor_spaces (visitor, changed DESC, space) WHERE changed IS NOT NULL;
--- How each visitor got in: through a space invite (by is who minted it),
--- an admin enrollment code, or open registration. Kept after the visitor
--- is gone, so a chain still reads through them. Visitors from before
--- v0.26 have no row.
+-- How each visitor became a creator: through a space invite (by is who
+-- minted it) or an admin enrollment code. Kept after the visitor is gone
+-- while someone below needs it. Visitors from before v0.27, and those who
+-- registered freely, have no row.
 CREATE TABLE IF NOT EXISTS enrollments (
   visitor    TEXT PRIMARY KEY,
-  via        TEXT NOT NULL,                -- invite, code, open
+  via        TEXT NOT NULL,                -- invite, code
   by         TEXT,                         -- the inviting visitor, for via invite
   space      TEXT,
   invite     TEXT,                         -- the invite's ID

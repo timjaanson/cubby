@@ -9,11 +9,10 @@ import (
 	"github.com/timjaanson/cubby/internal/names"
 )
 
-// How a visitor got in.
+// How a visitor became a creator.
 const (
 	ViaInvite = "invite"
 	ViaCode   = "code"
-	ViaOpen   = "open"
 )
 
 // EnrollCode is an admin enrollment code, without its secret.
@@ -28,8 +27,8 @@ type EnrollCode struct {
 var ErrEnrollCode = &apierr.Error{Status: 404, Code: "enroll_code_invalid",
 	Message: "This enrollment code doesn't work: it's wrong, used or expired. Ask the server's operator for a new one."}
 
-// CreateEnrollCode makes a one-use code that lets one new visitor in. It
-// returns the code once; only its hash is kept.
+// CreateEnrollCode makes a one-use code that makes one visitor a creator.
+// It returns the code once; only its hash is kept.
 func (s *Store) CreateEnrollCode(label string, ttl int64) (EnrollCode, string, error) {
 	now := NowMs()
 	id, code := names.NewEnrollCodeID(), names.RandomToken("enr_")
@@ -38,16 +37,18 @@ func (s *Store) CreateEnrollCode(label string, ttl int64) (EnrollCode, string, e
 	return EnrollCode{ID: id, Label: label, Created: now, Expires: now + ttl}, code, err
 }
 
-// NewVisitorWithCode is NewVisitor that also uses up an enrollment code,
-// in one transaction. A key that already is a device returns its visitor
-// and leaves the code unused.
-func (s *Store) NewVisitorWithCode(key *auth.Key, label, code string) (id string, created bool, err error) {
+// UseEnrollCode makes key's visitor a creator with an enrollment code, in
+// one transaction: a new key becomes a new visitor, a known one keeps its
+// visitor. A visitor that already is a creator leaves the code unused.
+func (s *Store) UseEnrollCode(key *auth.Key, label, code string) (id string, created bool, err error) {
 	tx, err := s.srv.Begin()
 	if err != nil {
 		return "", false, err
 	}
 	defer tx.Rollback()
-	if tx.QueryRow(`SELECT visitor FROM devices WHERE id = ?`, key.ID).Scan(&id) == nil {
+	var creator bool
+	known := tx.QueryRow(`SELECT d.visitor, v.creator FROM devices d JOIN visitors v ON v.id = d.visitor WHERE d.id = ?`, key.ID).Scan(&id, &creator) == nil
+	if known && creator {
 		return id, false, nil
 	}
 	now := NowMs()
@@ -59,28 +60,45 @@ func (s *Store) NewVisitorWithCode(key *auth.Key, label, code string) (id string
 	if err != nil {
 		return "", false, err
 	}
-	id = names.NewVisitorID()
-	if _, err = tx.Exec(`INSERT INTO visitors (id, created_at, last_seen_at) VALUES (?, ?, ?)`, id, nowS(), nowS()); err != nil {
-		return "", false, err
-	}
-	if err = insertDevice(tx, key, id, label, nil); err != nil {
-		return "", false, err
+	if known {
+		if _, err = tx.Exec(`UPDATE visitors SET creator = 1 WHERE id = ?`, id); err != nil {
+			return "", false, err
+		}
+	} else {
+		id = names.NewVisitorID()
+		if _, err = tx.Exec(`INSERT INTO visitors (id, created_at, last_seen_at, creator) VALUES (?, ?, ?, 1)`, id, nowS(), nowS()); err != nil {
+			return "", false, err
+		}
+		if err = insertDevice(tx, key, id, label, nil); err != nil {
+			return "", false, err
+		}
 	}
 	if _, err = tx.Exec(`UPDATE enroll_codes SET used_at = ?, visitor = ? WHERE id = ?`, now, id, codeID); err != nil {
 		return "", false, err
 	}
-	if _, err = tx.Exec(`INSERT INTO enrollments (visitor, via, code, created_at) VALUES (?, ?, ?, ?)`, id, ViaCode, codeID, now); err != nil {
+	if _, err = tx.Exec(`INSERT OR REPLACE INTO enrollments (visitor, via, code, created_at) VALUES (?, ?, ?, ?)`, id, ViaCode, codeID, now); err != nil {
 		return "", false, err
 	}
-	return id, true, tx.Commit()
+	return id, !known, tx.Commit()
 }
 
-// RecordEnrollment notes how a new visitor got in: through an invite
-// minted by by, or open registration (by, space and invite empty).
-func (s *Store) RecordEnrollment(visitor, via, by, space, invite string) error {
+// MakeCreator lets a visitor create spaces, because they redeemed an
+// invite minted by by. The first way they became one is the one recorded.
+func (s *Store) MakeCreator(visitor, by, space, invite string) error {
+	if _, err := s.srv.Exec(`UPDATE visitors SET creator = 1 WHERE id = ? AND creator = 0`, visitor); err != nil {
+		return err
+	}
 	_, err := s.srv.Exec(`INSERT OR IGNORE INTO enrollments (visitor, via, by, space, invite, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		visitor, via, nullStr(by), nullStr(space), nullStr(invite), NowMs())
+		visitor, ViaInvite, nullStr(by), nullStr(space), nullStr(invite), NowMs())
 	return err
+}
+
+// IsCreator says whether a visitor may create spaces when the server
+// limits that to creators.
+func (s *Store) IsCreator(visitor string) bool {
+	var c bool
+	s.srv.QueryRow(`SELECT creator FROM visitors WHERE id = ?`, visitor).Scan(&c)
+	return c
 }
 
 func nullStr(s string) any {
@@ -93,7 +111,7 @@ func nullStr(s string) any {
 // Enrolled is one visitor in an enrollment tree.
 type Enrolled struct {
 	Visitor   string `json:"visitor"`
-	Via       string `json:"via"` // invite, code, open, or "" for a visitor from before enrollments were kept
+	Via       string `json:"via"` // invite, code, or "" with no record: from before v0.27, or never invited
 	By        string `json:"by,omitempty"`
 	Space     string `json:"space,omitempty"`
 	Invite    string `json:"invite,omitempty"`
@@ -123,9 +141,9 @@ func (s *Store) enrolled(id string) (Enrolled, bool, error) {
 // MaxTreeBelow caps how many visitors Tree lists below one.
 const MaxTreeBelow = 10000
 
-// Tree is how a visitor got in, all the way up: chain[0] is the visitor,
-// then whoever minted the invite they came in with, and so on to a code,
-// open registration or a visitor from before enrollments were kept. below
+// Tree is how a visitor became a creator, all the way up: chain[0] is the
+// visitor, then whoever minted the invite they came in with, and so on to
+// a code or a visitor with no record. below
 // is everyone they brought in, and everyone those brought in, depth first.
 // ok is false for a visitor that never existed.
 func (s *Store) Tree(id string) (chain, below []Enrolled, ok bool, err error) {

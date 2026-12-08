@@ -121,13 +121,15 @@ export function inviteNotice(n, text) {
 }
 
 const ENROLL = {
-  enroll_required: ["This browser isn't set up here yet", "This server lets people in by invite only. Open an invite link someone sent you, or a device link from a device where you already use it."],
+  create_not_allowed: ["You can't start a space here yet", "This server lets people start spaces after an invite. Open an invite link someone sent you, or a device link from a device where you already use it."],
   enroll_code_invalid: ["This sign-up link doesn't work", "It was already used or has expired. Ask for a new one."],
+  enroll_failed: ["This sign-up link didn't go through", "Reload the page to try again."],
 }
 
-// The notice kv.js shows when a new device can't register: code is
-// enroll_required or enroll_code_invalid.
+// The notice kv.js shows when starting a space was refused, or an
+// enrollment link failed: code is create_not_allowed, enroll_code_invalid
+// or enroll_failed.
 export function enrollNotice(code) {
-  const [title, text] = ENROLL[code] || ENROLL.enroll_required
+  const [title, text] = ENROLL[code] || ENROLL.create_not_allowed
   return notice({ title, text, persist: true })
 }

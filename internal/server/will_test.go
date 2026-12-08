@@ -100,7 +100,7 @@ func TestLastWillRechecksAccess(t *testing.T) {
 // A server shutdown doesn't fire wills.
 func TestLastWillNotOnShutdown(t *testing.T) {
 	cfg := config.Default()
-	cfg.Server.Enroll = config.EnrollOpen
+	cfg.Server.Create = config.CreateAnyone
 	cfg.Server.DataDir = t.TempDir()
 	st, err := store.Open(cfg)
 	if err != nil {
