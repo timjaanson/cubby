@@ -378,6 +378,22 @@ await db.open({ notice(n) {                 // n: { status, reason, space, acces
 
 Style it with `cubby-notice::part(notice)` or `--cubby-notice-bg`, `--cubby-notice-fg`, `--cubby-notice-radius` on `cubby-notice`; `cubby-notice { display: none }` hides it for good. Pages can show their own: `import { notice } from "https://cubby.example.com/ui.js"`, then `notice({ title, text, persist, timeout })` returns `{ close }`.
 
+## Sites
+
+A space can publish a static site: a folder of files served at `SERVER/s/{space}/`, the way nginx serves a directory. Owners who may create spaces publish; anyone with the URL can open it, whatever the space's settings.
+
+```sh
+cubby new report                                  # report-cedar-pilot-mango-frost
+cubby site deploy report-cedar-pilot-mango-frost ./dist    # prints https://cubby.example.com/s/report-cedar-pilot-mango-frost/
+cubby site info report-cedar-pilot-mango-frost
+cubby site rm report-cedar-pilot-mango-frost      # the files only; drop removes space and site
+```
+
+- Each deploy replaces the last one whole. Dotfiles are left out. A directory serves its `index.html`, a root `404.html` answers what's missing, and there are no listings or rewrites. Big downloads are fine up to `max_site_bytes` (500 MB by default).
+- Link relatively (`./app.js`, `href="docs/"`): the site lives under `/s/{space}/`, so `/app.js` points at the server root. Build tools need a relative base, like Vite's `base: "./"`.
+- A page on the site loads `/kv.js` from the same server, and `kv()` with no space opens the site's own space, for its data. Private data stays behind the space's levels and invites; only the files are public.
+- All sites share one origin, and with it each visitor's device key in that browser. Publish only what you'd let use it.
+
 ## CLI
 
 The same binary. Paths mirror the URL after `/v1/`; quote paths with `*`. Flags are the HTTP names in kebab case (`--if-version`, `--ttl`, `--order desc`). Reads that page (`ls`, `series`, `spaces`) follow `next` for you until `--limit`.
@@ -400,6 +416,7 @@ cubby batch notes-cedar-pilot-mango-frost writes.json   # the same JSON array as
 cubby claim notes-cedar-pilot-mango-frost/shared/job.1 -- ./work.sh   # first one wins, see above
 cubby pulse space/shared/doorbell ding;  cubby pulses 'space/shared/*'
 cubby info notes-cedar-pilot-mango-frost        # your level, settings, usage and limits, as JSON
+cubby site deploy notes-cedar-pilot-mango-frost ./dist   # publish a folder at SERVER/s/{space}/
 ```
 
 `--since`, `--before` and `--t` take ms since 1970 or a duration meaning that long ago. `--ttl` takes a duration; `never` where no end is allowed.

@@ -1,4 +1,4 @@
-// Package server is the HTTP API under /v1, the /kv.js, /share.js, /ui.js and /health routes,
+// Package server is the HTTP API under /v1, static sites under /s/, the /kv.js, /share.js, /ui.js and /health routes,
 // rate limits, watches, and the admin handler on the Unix socket.
 package server
 
@@ -102,6 +102,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == "/s" || strings.HasPrefix(r.URL.Path, "/s/") {
+		s.serveSite(sw, r)
+		return
+	}
 	if !strings.HasPrefix(r.URL.EscapedPath(), "/v1/") {
 		c.fail(&apierr.Error{Status: 404, Code: "not_found", Message: "No such route."})
 		return
@@ -220,7 +224,7 @@ func (s *Server) route(c *reqCtx) error {
 			if len(seg) < 4 || seg[2] == "owners" && len(seg) < 5 {
 				return noRoute
 			}
-		case "join", "live", "batch":
+		case "join", "live", "batch", "site":
 			if len(seg) != 2 {
 				return noRoute
 			}
@@ -246,7 +250,7 @@ func (s *Server) route(c *reqCtx) error {
 		// Data and reading the space only: an API key never joins,
 		// invites, manages or holds a live connection.
 		if len(seg) == 1 && m != http.MethodGet && m != http.MethodHead ||
-			len(seg) > 1 && (seg[1] == "join" || seg[1] == "invites" || seg[1] == "members" || seg[1] == "live") {
+			len(seg) > 1 && (seg[1] == "join" || seg[1] == "invites" || seg[1] == "members" || seg[1] == "live" || seg[1] == "site") {
 			return apierr.APIKeyNotAllowed
 		}
 	}
@@ -296,6 +300,12 @@ func (s *Server) route(c *reqCtx) error {
 
 	if len(seg) == 1 || seg[1] == "invites" || seg[1] == "members" {
 		return s.spaceRoute(c, space, rights, seg[1:])
+	}
+	if seg[1] == "site" {
+		if c.live != nil || c.collect != nil {
+			return noRoute
+		}
+		return s.siteRoute(c, space, rights)
 	}
 	if seg[1] == "batch" {
 		if c.collect != nil {

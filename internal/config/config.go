@@ -114,6 +114,8 @@ type Config struct {
 		// Create says who may create spaces: "creators" (default) is visitors
 		// the operator made creators, "anyone" is anyone.
 		Create string `toml:"create"`
+		// Sites turns on static sites under /s/{space}/.
+		Sites bool `toml:"sites"`
 	} `toml:"server"`
 	Retention struct {
 		VisitorIdleTTL      Duration `toml:"visitor_idle_ttl"`
@@ -150,6 +152,8 @@ type Config struct {
 		// anything are free.
 		StoredBytesPerIPPerDay Size `toml:"stored_bytes_per_ip_per_day"`
 		MaxPulseSize           Size `toml:"max_pulse_size"`
+		MaxSiteBytes           Size `toml:"max_site_bytes"`
+		MaxSiteFiles           int  `toml:"max_site_files"`
 	} `toml:"limits"`
 	Spaces map[string]PinnedSpace `toml:"spaces"`
 
@@ -161,6 +165,7 @@ func Default() *Config {
 	c.Server.Listen = DefaultListen
 	c.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
 	c.Server.Create = CreateCreators
+	c.Server.Sites = true
 	c.Retention.VisitorIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.EmptyVisitorIdleTTL = Duration(30 * 24 * time.Hour)
 	c.Retention.SpaceIdleTTL = Duration(400 * 24 * time.Hour)
@@ -190,6 +195,8 @@ func Default() *Config {
 	c.Limits.PulseBurst = 120
 	c.Limits.PulsesPerIPPerSecond = 300
 	c.Limits.MaxPulseSize = 4 << 10
+	c.Limits.MaxSiteBytes = 500 << 20
+	c.Limits.MaxSiteFiles = 10000
 	return c
 }
 
@@ -276,6 +283,9 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Limits.PulsesPerSecond < 1 || c.Limits.PulseBurst < 1 || c.Limits.PulsesPerIPPerSecond < 1 || c.Limits.MaxPulseSize < 1 {
 		return nil, fmt.Errorf("pulses_per_second, pulse_burst, pulses_per_ip_per_second and max_pulse_size must be positive")
+	}
+	if c.Limits.MaxSiteBytes < 1 || c.Limits.MaxSiteFiles < 1 {
+		return nil, fmt.Errorf("max_site_bytes and max_site_files must be positive")
 	}
 	if c.Limits.WatchesPerIP < 1 {
 		return nil, fmt.Errorf("watches_per_ip must be positive")

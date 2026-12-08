@@ -395,8 +395,16 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
   return ident
 }
 
+// siteSpace is the space of a site page this server serves under /s/{space}/.
+function siteSpace() {
+  const loc = globalThis.location
+  if (!loc || loc.origin !== new URL(SERVER).origin) return undefined
+  return /^\/s\/([a-z0-9-]+)\//.exec(loc.pathname)?.[1]
+}
+
 export function kv(space, opts = {}) {
   checkOptions(opts, ["server", "fetch", "keyName", "credentials", "apiKey", "WebSocket", "live"], "kv()")
+  if (space === undefined) space = siteSpace()
   if (!validSpace(space)) {
     throw new KvError(0, "invalid_space", `"${space}" isn't a valid space name: 16 to 63 lowercase letters, digits and single hyphens. createSpace() makes one.`)
   }

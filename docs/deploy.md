@@ -31,7 +31,7 @@ cubby serve --config cubby.toml
 cubby config --config cubby.toml         # what serve would use, without starting
 ```
 
-Settings worth knowing: `create` (`"creators"` or `"anyone"`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
+Settings worth knowing: `create` (`"creators"` or `"anyone"`), `sites` (static sites under `/s/{space}/`, on by default; `max_site_bytes` 500 MB and `max_site_files` 10000 in `[limits]`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
 
 Retention by default: a space nobody read, watched or wrote for 400 days is deleted (pinned spaces stay). A visitor unseen for 400 days is forgotten with their `by/` keys. A guest who never stored anything goes after 30 days. Key and point `ttl` goes up to 400 days. Deletes are kept 7 days for watchers catching up.
 
@@ -42,7 +42,7 @@ On the internet, run cubby on 127.0.0.1 behind a TLS proxy. The proxy must:
 - pass WebSocket upgrades on `/v1/{space}/live` (without them kv.js falls back to HTTP polling);
 - allow 75 s per request (watches wait up to 55 s, pings come every 30 s);
 - send `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` from an address in `trusted_proxies`, or set `public_url`;
-- accept 1 MB bodies;
+- accept 1 MB bodies, and on `/v1/{space}/site` bodies up to `max_site_bytes` if sites are on;
 - not log query strings: reads may carry `?token=`, and API keys used by webhooks live there for good.
 
 Caddy does all of that by default:
@@ -69,6 +69,16 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/cubby.example.com/privkey.pem;
     access_log /var/log/nginx/access.log path_only;
     client_max_body_size 1m;
+
+    location ~ ^/v1/[^/]+/site$ {
+        client_max_body_size 500m;
+        proxy_pass http://127.0.0.1:28229;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:28229;
@@ -106,6 +116,7 @@ WantedBy=multi-user.target
 ```
 server.db             visitors, devices and their public keys, pairing codes, API keys, who belongs where, who brought whom in
 spaces/{name}.db      one SQLite file per space: keys, settings, invites, members
+sites/{name}/d*/      a space's site files, one directory per deploy; the space file names the current one
 admin.sock            how cubby admin reaches the running server
 ```
 

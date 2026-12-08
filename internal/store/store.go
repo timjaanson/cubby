@@ -21,6 +21,7 @@ import (
 //
 //	{data}/server.db           visitors, their devices (public keys), pairing codes, API keys, which spaces each visitor wrote to, deleted-space counters
 //	{data}/spaces/{name}.db    one SQLite file per space, self-contained
+//	{data}/sites/{name}/d*/    the files of a space's site, one directory per deploy
 //	{data}/admin.sock          Unix socket for `cubby admin`
 //
 // A space file holds everything about the space, including its counter,
@@ -48,6 +49,7 @@ type spaceStat struct {
 	keys       int
 	lastActive int64
 	settings   access.Settings
+	site       *Site
 }
 
 type Store struct {

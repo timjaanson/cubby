@@ -77,6 +77,9 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 | `GET /v1/{space}/live` | WebSocket, [below](#live-connection) |
 | `POST /v1/{space}/batch` | several writes, all or nothing, [below](#batch) |
 | `/v1/{space}/{area}/{key or pattern}[/watch|/series|/pulse]` | data, below |
+| `PUT /v1/{space}/site` body = tar or tar.gz | owners who may create spaces: publish the site, [below](#sites) → `{"url", "files", "bytes", "deployed", "by"}` |
+| `GET /v1/{space}/site`, `DELETE` | what's published, for whoever sees the space; owners take it down → `{"removed"}` |
+| `GET /s/{space}/{path}` | the site's files, no sign-in, [below](#sites) |
 
 Anything else answers the same bare 404 `not_found`. Space names (four words or more, 16+ characters) can't collide with `me`, `spaces`, `visitors`, `pair`, `time` or `limits`.
 
@@ -182,6 +185,16 @@ Areas: `shared/{key}`, `by/{id|me}/{key}`, `to/{id|me|owners}/{key}` (send), `in
 - `limit` 1 to 1000 (default 100). A space that becomes active while you page can move.
 - Open spaces you wrote to without a grant aren't listed. Leaving, removal, bans, expiry and deletion take a space off at once.
 
+## Sites
+
+A space can carry a static site: files served at `/s/{space}/` like a folder behind a plain web server. The site is public whatever the space's settings; its data stays as private as the space.
+
+- Publishing is `PUT /v1/{space}/site` with a tar or tar.gz (gzip is detected) of the files. It takes an owner, and on a server with `create = "creators"` an owner the operator made a creator (403 `create_not_allowed` otherwise). Taking it down needs only an owner. API keys can do neither.
+- A deploy replaces the previous one whole, in one step. Entries are files and directories, relative paths; dotfiles and anything under a dot directory are left out. Links, devices, absolute paths and `..` are 400 `bad_archive`. Over `max_site_bytes` unpacked (or on the wire) or `max_site_files` is 413 `site_too_large` (+`limit`, `what`: `bytes` or `files`). Site files don't count towards the space's data quota.
+- Serving: `GET`/`HEAD` only. A path is a file with its type from the extension (`application/octet-stream` when unknown) and `X-Content-Type-Options: nosniff`. A directory is its `index.html`; without the trailing slash it's a 301 to it. No directory listings, rewrites or server code. Anything missing, any dot segment, `..` or `//` is 404, with the site's root `404.html` when it has one. `ETag` changes with every deploy, `Cache-Control: no-cache`, ranges work.
+- All sites share the server's origin. Pages under `/s/{space}/` must link relatively (`./app.js`, not `/app.js`). On such a page, `kv()` with no space opens `{space}`.
+- Serving a site file counts as activity for the space. Dropping the space removes its site.
+
 ## API keys
 
 - Minted with a signed request: `POST /v1/me/api-keys {"space": "...", "label": "...", "access": "post", "ttl": "30d"}`. `access` is `read`, `post` or `all`, at most your level, and defaults as an invite's does. `ttl` defaults to 30 days; `null` never expires and the answer carries a `warning`.
@@ -194,15 +207,15 @@ Areas: `shared/{key}`, `by/{id|me}/{key}`, `to/{id|me|owners}/{key}` (send), `in
 
 | Status | `error` |
 |---|---|
-| 400 | `invalid_space` (+`suggestion`), `invalid_key`, `too_many_series` (+`limit`), `invalid_parameter` (+`parameter`), `invalid_settings`, `invalid_encoding`, `empty_value`, `json_too_deep`, `bad_batch` (+`index`), `bad_key`, `bad_message`, `id_in_use` |
+| 400 | `bad_archive`, `invalid_space` (+`suggestion`), `invalid_key`, `too_many_series` (+`limit`), `invalid_parameter` (+`parameter`), `invalid_settings`, `invalid_encoding`, `empty_value`, `json_too_deep`, `bad_batch` (+`index`), `bad_key`, `bad_message`, `id_in_use` |
 | 401 | `missing_token`, `unknown_key`, `token_expired`, `token_not_yet_valid`, `wrong_audience`, `token_too_long`, `bad_signature`, `bad_token`, `invalid_api_key` (+`serverTime`) |
 | 403 | `no_access` (+`need`), `owner_only`, `not_yours`, `not_member`, `exceeds_rights`, `banned` (+`expires`), `api_key_not_allowed`, `api_key_space`, `create_not_allowed` |
-| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `invite_invalid` (+`reason` for a real invite that ended), `no_visitor`, `bad_pairing_code`, `enroll_code_invalid` |
+| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `no_site`, `sites_off`, `invite_invalid` (+`reason` for a real invite that ended), `no_visitor`, `bad_pairing_code`, `enroll_code_invalid` |
 | 405 | `method_not_allowed` (+`allow`) |
 | 409 | `space_exists`, `is_series`, `not_series`, `last_device`, `same_visitor`, `too_many_pairing_codes`, `identity_changed` |
 | 410 | `version_expired`, `pairing_code_used`, `pairing_code_expired`, `pairing_code_cancelled` |
 | 412 | `version_conflict` (+`currentVersion`), `too_late` (+`t`) |
-| 413 | `value_too_large` (+`limit`) |
+| 413 | `value_too_large` (+`limit`), `site_too_large` (+`limit`, `what`) |
 | 429 | `rate_limited`, `stored_limit`, `space_limit`, `too_many_watches`, `too_many_wills` (+`retryAfter`, `Retry-After`) |
 | 507 | `visitor_quota_exceeded`, `space_quota_exceeded`, `server_full` |
 

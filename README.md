@@ -6,6 +6,7 @@ A small back-end for live web apps. One binary serves a key-value store with liv
 - **Private by default.** A space is invite-only. Everyone in it has one level: `read`, `post` (their own keys), `all` (common keys too) or `owner`.
 - **Live.** Watch a key or a pattern over one WebSocket per page, or plain HTTP long polling. Pulses carry cursors and other fast, unstored values.
 - **Safe with many writers.** Every write has a version, and `ifVersion` refuses a write if someone got there first.
+- **Hosts the page too.** `cubby site deploy <space> ./dist` publishes a folder at `/s/{space}/`, served like nginx serves a directory.
 - **Plain HTTP underneath.** A browser client at `/kv.js`, a CLI in the same binary, `curl` for the rest.
 
 ## A live poll

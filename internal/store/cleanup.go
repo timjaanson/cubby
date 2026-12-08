@@ -157,6 +157,11 @@ func (s *Store) Cleanup() (rep CleanupReport, err error) {
 		}
 	}
 
+	s.sweepSites()
+
+	// Site files no current deploy uses.
+	s.sweepSites()
+
 	// 3. Grants past their end and access tokens long dead.
 	for _, n := range all {
 		if err := s.pruneAccess(n); err != nil {

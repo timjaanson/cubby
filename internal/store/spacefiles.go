@@ -20,6 +20,7 @@ type spaceMeta struct {
 	seq, createdAt, lastActive, floor, bytes int64
 	keys                                     int
 	settings                                 access.Settings
+	site                                     *Site
 }
 
 type queryer interface {
@@ -57,6 +58,8 @@ func readMeta(q queryer) (spaceMeta, error) {
 		case "settings":
 			str, _ := v.(string)
 			m.settings = access.Decode(str)
+		case "site":
+			m.site = decodeSite(v)
 		}
 	}
 	return m, rows.Err()
@@ -193,7 +196,7 @@ func (s *Store) acquire(name string, ns *newSpace) (sp *spaceDB, created bool, e
 			sp = &spaceDB{name: name, db: db, metaActive: m.lastActive, lastUsed: time.Now()}
 			s.open[name] = sp
 			if s.stats[name] == nil {
-				s.stats[name] = &spaceStat{bytes: m.bytes, keys: m.keys, lastActive: m.lastActive, settings: m.settings}
+				s.stats[name] = &spaceStat{bytes: m.bytes, keys: m.keys, lastActive: m.lastActive, settings: m.settings, site: m.site}
 				s.total += m.bytes
 			}
 			s.evictLocked(name)
@@ -311,7 +314,7 @@ func (s *Store) Rescan() error {
 		}
 		s.mu.Lock()
 		if s.stats[name] == nil {
-			s.stats[name] = &spaceStat{bytes: m.bytes, keys: m.keys, lastActive: m.lastActive, settings: m.settings}
+			s.stats[name] = &spaceStat{bytes: m.bytes, keys: m.keys, lastActive: m.lastActive, settings: m.settings, site: m.site}
 			s.total += m.bytes
 		}
 		s.mu.Unlock()

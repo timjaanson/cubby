@@ -80,6 +80,7 @@ func (s *Store) DeleteSpace(name string) error {
 			os.Remove(path + suf)
 		}
 		sp.gate.Unlock()
+		os.RemoveAll(s.siteDir(name))
 
 		s.srv.Exec(`INSERT INTO graveyard (name, seq) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET seq = max(seq, excluded.seq)`, name, m.seq)
 		s.srv.Exec(`DELETE FROM visitor_spaces WHERE space = ?`, name)

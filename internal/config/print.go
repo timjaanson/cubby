@@ -36,6 +36,8 @@ func (c *Config) TOML(def *Config, dataDirNote string) string {
 	}
 	w.set("create", quote(c.Server.Create), quote(def.Server.Create),
 		`Who may create spaces: "creators" is visitors you made creators (cubby admin creator, or a code from cubby admin enroll), "anyone" is anyone.`)
+	w.set("sites", strconv.FormatBool(c.Server.Sites), strconv.FormatBool(def.Server.Sites),
+		"Serve static sites: a space's owners who may create spaces deploy files, served at /s/{space}/.")
 	w.set("trusted_proxies", list(c.Server.TrustedProxies), list(def.Server.TrustedProxies),
 		"Proxies whose X-Forwarded-For header to believe for the client's IP.")
 	w.set("rate_limits", strconv.FormatBool(c.RateLimitsOn()), strconv.FormatBool(def.RateLimitsOn()),
@@ -70,6 +72,10 @@ func (c *Config) TOML(def *Config, dataDirNote string) string {
 		"Spaces on this server.")
 	w.set("max_pulse_size", size(c.Limits.MaxPulseSize), size(def.Limits.MaxPulseSize),
 		"One pulse. Pulses aren't stored, so they don't count towards storage.")
+	w.set("max_site_bytes", size(c.Limits.MaxSiteBytes), size(def.Limits.MaxSiteBytes),
+		"One site's files together, unpacked. Separate from the space's own data.")
+	w.set("max_site_files", strconv.Itoa(c.Limits.MaxSiteFiles), strconv.Itoa(def.Limits.MaxSiteFiles),
+		"Files in one site.")
 
 	w.set("writes_per_minute", strconv.Itoa(c.Limits.WritesPerMinute), strconv.Itoa(def.Limits.WritesPerMinute), "Writes per visitor per minute, across spaces.")
 	w.set("write_burst", strconv.Itoa(c.Limits.WriteBurst), strconv.Itoa(def.Limits.WriteBurst), "Visitor write bucket capacity.")

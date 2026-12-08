@@ -48,6 +48,10 @@ Sharing (levels: read < post < all < owner; banned keeps someone out):
   cubby settings <space> | invite ls|set|rm | member ls|set|rm
   cubby drop <space>
 
+Sites (static files at SERVER/s/<space>/, published by owners who may create spaces):
+  cubby site deploy <space> <dir>                    publish a directory, replacing the last deploy
+  cubby site info <space> | site rm <space>
+
 Your devices (your visitor on another machine, not sharing):
   cubby device pair [--ttl 10m]                      one-use code for another device, then wait
   cubby device accept <code or link>                 join the visitor that made the code

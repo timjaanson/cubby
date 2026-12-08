@@ -47,6 +47,7 @@ var commandFlags = map[string]struct {
 	"join":     {nil, nil, "join <link> | join <space> <invite> | join <enrollment code>\n  Redeem an invite for your visitor: a link with #space=...&invite=... in it, or a space\n  and an inv_... invite. Prints your level now. An enr_... code from the server's operator\n  (or a link with #enroll=...) lets this visitor create spaces; prints your visitor ID."},
 	"info":     {nil, nil, "info <space>\n  Print what GET /v1/{space} answers, as JSON: your level and when it ends, whether you\n  can invite, the settings, usage and limits."},
 	"settings": {[]string{"anyone", "inviters"}, nil, "settings <space> [--anyone none|read|post|all] [--inviters read|post|all|owner]\n  Print a space's settings, or change them (owners). --anyone is the level every visitor\n  has without an invite. --inviters is the lowest member level that may invite others."},
+	"site":     {nil, nil, "site deploy <space> <dir | file.tar.gz>\n  Publish a directory as the space's site (owners who may create spaces), replacing the\n  one before. Prints the URL: SERVER/s/SPACE/. Served like a folder behind a web server:\n  index.html for a directory, a 404.html if the site has one, no listings. Dotfiles are\n  left out. Links in pages must be relative (./app.js), since the site lives under\n  /s/SPACE/. kv() with no space on such a page opens SPACE.\nsite info <space>\n  The URL, files, bytes, when and by whom it was deployed.\nsite rm <space>\n  Take the site down (owners). The space and its data stay; cubby drop removes both."},
 	"drop":     {nil, []string{"yes"}, "drop <space> [--yes]\n  Delete a space and everything in it (owners). Asks for the name again unless --yes."},
 	"token":    {[]string{"ttl"}, nil, "token [--ttl D]\n  Print a token for this device, signed here and valid for --ttl (at most 1h, the\n  default). For curl: -H \"Authorization: Bearer $(cubby token)\"."},
 	"member":   {[]string{"ttl"}, nil, "member ls <space>\n  The space's members, highest level first: ID, access, since. Owners also see when it\n  ends, or -, and banned visitors.\nmember set <space> <id> <level> [--ttl D]\n  Give a visitor exactly one level (owners): read, post, all or owner, replacing what\n  they had, or banned to keep them out and close their live connections. --ttl ends it.\nmember rm <space> <id|me>\n  Remove a member's grants and any ban (owners), or leave a space yourself with me."},
@@ -175,6 +176,8 @@ func (c *client) run(cmd string, f *flags) error {
 		return c.settings(f)
 	case "drop":
 		return c.drop(f)
+	case "site":
+		return c.siteCmd(f)
 	case "invite":
 		return c.inviteCmd(f)
 	case "member":
