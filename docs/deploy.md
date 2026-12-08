@@ -135,4 +135,4 @@ Pass `--data DIR` for a non-default data directory.
 
 ## Upgrading
 
-Install the new binary, restart, check `/health`. Live connections close with 1001 and clients reconnect. Name the version (`@vX.Y.Z`): the Go module proxy can lag on `@latest`. A release that can't read older data says so at startup instead of starting empty.
+Install the new binary, restart, check `/health`. Live connections close with 1001 and clients reconnect. Name the version (`@vX.Y.Z`): the Go module proxy can lag on `@latest`.

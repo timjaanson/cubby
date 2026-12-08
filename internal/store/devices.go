@@ -1,28 +1,8 @@
 package store
 
 import (
-	"database/sql"
-	"fmt"
-
 	"github.com/timjaanson/cubby/internal/apierr"
 )
-
-// checkVersion refuses a database file in another format than want. A new
-// server.db (no tables yet) is fine when empty is.
-func checkVersion(db *sql.DB, path string, want int, empty bool) error {
-	var v, tables int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables)
-	switch {
-	case v == want || (empty && tables == 0):
-		return nil
-	case v > want:
-		return fmt.Errorf("%s is format %d, from a newer cubby", path, v)
-	}
-	return fmt.Errorf("%s is format %d, from an older cubby. Start v0.28.0 on this data once to bring it to format %d, then this one", path, v, want)
-}
 
 type Device struct {
 	ID       string  `json:"id"`

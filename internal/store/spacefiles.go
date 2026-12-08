@@ -130,9 +130,6 @@ func (s *Store) initSpace(db *sql.DB, name string, ns newSpace) error {
 		names.NewGrantID(), ns.owner, NowMs()); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, spaceVersion)); err != nil {
-		return err
-	}
 	return tx.Commit()
 }
 
@@ -173,10 +170,6 @@ func (s *Store) acquire(name string, ns *newSpace) (sp *spaceDB, created bool, e
 					return nil, false, fmt.Errorf("create space %s: %w", name, err)
 				}
 				created = true
-			} else if err := checkVersion(db, path, spaceVersion, false); err != nil {
-				db.Close()
-				s.mu.Unlock()
-				return nil, false, err
 			} else if _, err := db.Exec(spaceSchema); err != nil {
 				db.Close()
 				s.mu.Unlock()
@@ -301,10 +294,6 @@ func (s *Store) Rescan() error {
 		}
 		db, err := openDB(s.spacePath(name))
 		if err != nil {
-			return err
-		}
-		if err := checkVersion(db, s.spacePath(name), spaceVersion, false); err != nil {
-			db.Close()
 			return err
 		}
 		if err := s.setNextExpiry(name, db); err != nil {

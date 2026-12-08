@@ -1,13 +1,5 @@
 package store
 
-// serverVersion is server.db's user_version and spaceVersion a space
-// file's. Other formats are refused; v0.28.0 was the last release that
-// migrated older ones.
-const (
-	serverVersion = 5
-	spaceVersion  = 6
-)
-
 const serverSchema = `
 CREATE TABLE IF NOT EXISTS visitors (
   id           TEXT PRIMARY KEY,

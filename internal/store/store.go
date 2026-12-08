@@ -91,11 +91,7 @@ func Open(cfg *config.Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkVersion(srv, filepath.Join(dir, "server.db"), serverVersion, true); err != nil {
-		srv.Close()
-		return nil, err
-	}
-	if _, err := srv.Exec(serverSchema + fmt.Sprintf("PRAGMA user_version = %d;", serverVersion)); err != nil {
+	if _, err := srv.Exec(serverSchema); err != nil {
 		srv.Close()
 		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, "server.db"), err)
 	}
