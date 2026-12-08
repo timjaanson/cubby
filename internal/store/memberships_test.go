@@ -30,7 +30,7 @@ func TestMigrateMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`DROP INDEX visitor_spaces_by_changed; ALTER TABLE visitor_spaces DROP COLUMN since;
-		ALTER TABLE visitor_spaces DROP COLUMN changed; ALTER TABLE visitors DROP COLUMN creator; PRAGMA user_version = 2;`); err != nil {
+		ALTER TABLE visitor_spaces DROP COLUMN changed; ALTER TABLE visitors DROP COLUMN creator_note; ALTER TABLE visitors DROP COLUMN creator_since; PRAGMA user_version = 2;`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -51,18 +51,24 @@ func TestMigrateMembership(t *testing.T) {
 	}
 }
 
-// A v0.26 server.db (format 3) gets visitors.creator, set for everyone.
-func TestMigrateCreator(t *testing.T) {
+// A v0.27 server.db (format 4, everyone a creator) keeps creators only
+// for visitors who own a space.
+func TestMigrateCreators(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.DataDir = t.TempDir()
 	s, err := Open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := newVisitor(t, s)
+	owner, guest := newVisitor(t, s), newVisitor(t, s)
+	if _, err := s.CreateSpace("", "", access.Default, owner); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 	db, _ := sql.Open("sqlite", filepath.Join(cfg.Server.DataDir, "server.db"))
-	if _, err := db.Exec(`ALTER TABLE visitors DROP COLUMN creator; PRAGMA user_version = 3;`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE visitors DROP COLUMN creator_note; ALTER TABLE visitors DROP COLUMN creator_since;
+		ALTER TABLE visitors ADD COLUMN creator INTEGER NOT NULL DEFAULT 0; UPDATE visitors SET creator = 1;
+		CREATE TABLE enrollments (visitor TEXT PRIMARY KEY); PRAGMA user_version = 4;`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -70,10 +76,12 @@ func TestMigrateCreator(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if !s.IsCreator(id) || newVisitor(t, s) == "" {
-		t.Fatal("existing visitor isn't a creator after migration")
+	if !s.IsCreator(owner) || s.IsCreator(guest) {
+		t.Fatalf("owner %v, guest %v", s.IsCreator(owner), s.IsCreator(guest))
 	}
-	if s.IsCreator(newVisitor(t, s)) {
-		t.Fatal("a new visitor is a creator")
+	var n int
+	s.srv.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'enrollments'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("enrollments table kept")
 	}
 }

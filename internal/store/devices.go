@@ -18,7 +18,7 @@ func checkServerVersion(db *sql.DB, path string) (from int, err error) {
 	switch {
 	case tables == 0 || v == serverVersion:
 		return 0, nil
-	case v == 2 || v == 3:
+	case v >= 2 && v <= 4:
 		return v, nil
 	case v > serverVersion:
 		return 0, fmt.Errorf("%s is format %d, from a newer cubby", path, v)

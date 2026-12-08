@@ -11,7 +11,7 @@ cubby serve --listen 127.0.0.1:28229                # behind a proxy
 
 It needs no config file, creates its data directory on first start and logs one line per request (`--quiet` stops that). `cubby help serve` shows the data directory it would use.
 
-By default only invited people start spaces: anyone can read and write where a space allows, but knowing the API isn't enough to start one. Let the first person start spaces with an enrollment code:
+By default only creators create spaces: anyone can read and write where a space allows, but knowing the API isn't enough to create one. You choose the creators. The first one comes with an enrollment code:
 
 ```sh
 cubby admin enroll --label tj            # prints enr_..., one use, 7 days (--ttl 30m to 400d)
@@ -19,7 +19,7 @@ cubby join enr_...                       # on their machine (CLI)
 # or in a browser: any page that loads kv.js from this server, opened with #enroll=enr_... in its address
 ```
 
-After that, anyone who redeems an invite to someone's space may start spaces too, and their paired devices with them. `create = "anyone"` in `[server]` lets every visitor start spaces.
+Their paired devices are the same visitor. Anyone else they invite joins that space as a guest; to let someone create spaces, send them a code or run `cubby admin creator add u_...`. `create = "anyone"` in `[server]` lets every visitor create spaces.
 
 ## Configuration
 
@@ -31,7 +31,7 @@ cubby serve --config cubby.toml
 cubby config --config cubby.toml         # what serve would use, without starting
 ```
 
-Settings worth knowing: `create` (`"invited"` or `"anyone"`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
+Settings worth knowing: `create` (`"creators"` or `"anyone"`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
 
 Retention by default: a space nobody read, watched or wrote for 400 days is deleted (pinned spaces stay). A visitor unseen for 400 days is forgotten with their `by/` keys. A guest who never stored anything goes after 30 days. Key and point `ttl` goes up to 400 days. Deletes are kept 7 days for watchers catching up.
 
@@ -122,12 +122,14 @@ cubby admin export <space>             # JSON lines
 cubby admin delete <space>
 cubby admin owner <space> <visitor>    # make a visitor owner, for an owner who lost every device
 cubby admin cleanup                    # run the hourly cleanup now
-cubby admin enroll [--ttl 7d] [--label L]   # a one-use code that lets one person start spaces
-cubby admin tree <visitor>             # how they came to start spaces, up to the first code, and everyone they invited
+cubby admin visitors [--creators]      # every visitor: creator since, spaces owned, devices, last seen, note
+cubby admin creator add <visitor> [--label NOTE]   # let them create spaces
+cubby admin creator rm <visitor>       # stop that; their spaces stay
+cubby admin enroll [--ttl 7d] [--label L]   # a one-use code that makes whoever uses it a creator
 cubby admin purge <visitor>            # delete a visitor with their devices, data and memberships
 ```
 
-`tree` follows invites: a visitor who may start spaces because of an invite was brought in by whoever minted it. To cut off a branch, `purge` each visitor in it. Visitors without a record show as "no record": they predate it, or never redeemed anything.
+From another machine, run them over SSH: `ssh root@host sudo -u cubby cubby admin visitors`. Who invited whom inside a space is in its members list (`cubby member ls`, `invitedBy`, owners only).
 
 Pass `--data DIR` for a non-default data directory.
 

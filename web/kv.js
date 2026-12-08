@@ -39,14 +39,15 @@
 // visitor().backup() somewhere safe. Your spaces on every device:
 // visitor().spaces().
 //
-// Starting spaces: anyone can read and write where a space allows, but a
-// server may let only invited people start spaces (the default). A browser
-// that never redeemed an invite gets create_not_allowed from createSpace()
-// and a notice explains. Ways in: an invite link, a device link from one of
-// your own devices (#pair=..., from visitor().pair() or <cubby-share>'s
-// "Link a device"), or #enroll=... from the operator. A page that creates
-// spaces should offer one: put <cubby-share> in it, or a "use on another
-// device" button. See "New devices" in usage.md.
+// Creating spaces: anyone reads and writes where a space allows, but a
+// server may let only creators create spaces (the default): visitors its
+// operator chose. Everyone else gets create_not_allowed from createSpace()
+// and a notice explains. A creator's new browser becomes them through a
+// device link from their other device (#pair=..., from visitor().pair() or
+// <cubby-share>'s "Link a device"); a new creator comes with #enroll=...
+// from the operator. A page that creates spaces should offer the device
+// link: put <cubby-share> in it, or a "use on another device" button. See
+// "New devices" in usage.md.
 //
 // First one wins, for a job several clients race for:
 //   const c = await db.claim("job.42", { ttl: "1m" })   // c.won, c.signal
@@ -347,12 +348,10 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       await load()
       return signer && id ? { token: await mint(), id } : null
     },
-    // withProof: { space, invite } to register through an invite, which also
-    // lets this visitor start spaces where the server requires that. Without
-    // it, a fresh device opened from a pairing link (#pair=...) becomes that
-    // visitor. #enroll=... in the address is used either way: on
-    // registering, or for the visitor this device already is.
-    async get(withProof) {
+    // A fresh device opened from a pairing link (#pair=...) becomes that
+    // visitor. #enroll=... in the address makes this device's visitor a
+    // creator: on registering, or for the visitor it already is.
+    async get() {
       const cur = await ident.peek()
       if (cur) {
         if (!given && hashParams().has("enroll")) await useEnroll(takeHashParam("enroll"))
@@ -368,7 +367,7 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       }
       if (!pending) pending = (async () => {
         await ident.signer()
-        const pairCode = withProof ? null : takeHashParam("pair")
+        const pairCode = takeHashParam("pair")
         if (pairCode) {
           const [res, body] = await signedPost("/v1/pair", { code: pairCode })
           if (res.ok) {
@@ -378,14 +377,10 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
           }
           console.warn("cubby: the pairing link didn't work:", body.message || res.status)
         }
-        let proof = withProof
-        if (!proof) {
-          const code = takeHashParam("enroll")
-          if (code) proof = { enroll: code }
-        }
-        let [res, body] = await signedPost("/v1/visitors", proof || {})
+        const code = takeHashParam("enroll")
+        let [res, body] = await signedPost("/v1/visitors", code ? { enroll: code } : {})
         if (!res.ok && body.error === "enroll_code_invalid") {
-          // A bad code still leaves this device a visitor, who can't start spaces.
+          // A bad code still leaves this device a visitor, who can't create spaces.
           enrollNotice(body.error);
           [res, body] = await signedPost("/v1/visitors", {})
         }
@@ -1168,9 +1163,6 @@ export function kv(space, opts = {}) {
       let invite = null
       if (token) {
         try {
-          // A new device registers through the invite, which also lets it
-          // start spaces where the server requires that.
-          if (!ident.fixed && !(await ident.peek())) await ident.get({ space, invite: token })
           await call("POST", "join", { body: { invite: token } })
           invite = { status: "redeemed", reason: null }
         } catch (err) {
@@ -1426,9 +1418,8 @@ function inviteNotice(me, hook) {
     .catch(err => console.warn("cubby: no invite notice:", err))
 }
 
-// Tells someone on a page why this browser can't start a space: the server
-// needs an invite first (create_not_allowed), or the enrollment link didn't
-// work. Once per page. Hide it with cubby-notice { display: none } to show
+// Tells someone on a page why this browser can't create a space: only
+// creators may (create_not_allowed), or the enrollment link didn't work. Once per page. Hide it with cubby-notice { display: none } to show
 // your own.
 let enrollShown = false
 function enrollNotice(code) {

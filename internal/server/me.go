@@ -56,18 +56,14 @@ func (w *pairingWaits) fire(id string) {
 
 // registerVisitor is POST /v1/visitors: a new visitor whose first device is
 // the key that signed the request. Registering a key again returns its
-// visitor. {"space", "invite"} redeems an invite on the way in, and
-// {"enroll"} uses an admin enrollment code; either makes the visitor a
-// creator, who may create spaces. A known key may send {"enroll"} to become
-// one.
+// visitor. {"enroll"} uses an admin enrollment code, which makes the
+// visitor a creator; a known key may send one too.
 func (s *Server) registerVisitor(c *reqCtx) error {
 	if c.apiKey != nil {
 		return apierr.APIKeyNotAllowed
 	}
 	var in struct {
 		Label  string `json:"label"`
-		Space  string `json:"space"`
-		Invite string `json:"invite"`
 		Enroll string `json:"enroll"`
 	}
 	if err := decodeBody(c, &in); err != nil {
@@ -76,12 +72,6 @@ func (s *Server) registerVisitor(c *reqCtx) error {
 	label, err := deviceLabel(in.Label)
 	if err != nil {
 		return err
-	}
-	if in.Enroll != "" && (in.Invite != "" || in.Space != "") {
-		return apierr.BadParam("enroll", "Send an invite (with its space) or an enrollment code, not both.")
-	}
-	if (in.Invite == "") != (in.Space == "") {
-		return apierr.BadParam("invite", `An invite goes with its space: {"space": "...", "invite": "inv_..."}.`)
 	}
 	key, err := s.newKey(c)
 	if err != nil {
@@ -110,42 +100,7 @@ func (s *Server) registerVisitor(c *reqCtx) error {
 			}
 			return err
 		}
-	case known != "":
-		// Known key: an invite is redeemed with POST /v1/{space}/join.
-	case in.Invite != "":
-		if s.cfg.RateLimitsOn() {
-			if ok, retry := s.lim.misses.allowed(c.ip, in.Space); !ok {
-				return apierr.RateLimited("miss_limit", retry)
-			}
-		}
-		fail := func(err error) error {
-			if s.cfg.RateLimitsOn() {
-				s.lim.misses.charge(c.ip)
-			}
-			return err
-		}
-		if !names.ValidSpace(in.Space) || !names.InviteRe.MatchString(in.Invite) || !s.store.SpaceExists(in.Space) {
-			return fail(apierr.InviteInvalid)
-		}
-		if id, _, err = s.store.NewVisitor(key, label); err != nil {
-			return err
-		}
-		j, err := s.store.Redeem(in.Space, id, in.Invite)
-		if err != nil {
-			s.store.PurgeVisitor(id)
-			if ae, ok := err.(*apierr.Error); ok && (ae.Code == apierr.InviteInvalid.Code || ae.Code == apierr.NoSpace.Code) {
-				if ae.Code == apierr.NoSpace.Code {
-					err = apierr.InviteInvalid
-				}
-				return fail(err)
-			}
-			return err
-		}
-		s.lim.misses.remember(c.ip, in.Space, s.lim.misses.now())
-		if err := s.store.MakeCreator(id, j.By, in.Space, j.Invite); err != nil {
-			return err
-		}
-	default:
+	case known == "":
 		if id, _, err = s.store.NewVisitor(key, label); err != nil {
 			return err
 		}

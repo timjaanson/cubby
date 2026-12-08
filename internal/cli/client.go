@@ -129,8 +129,8 @@ func (c *client) ensureDevice() error {
 }
 
 // register makes s a new visitor's first device on the server and saves it.
-// with adds an invite ({"space", "invite"}) or enrollment code ({"enroll"}),
-// either of which lets the visitor start spaces. A known key may send a code.
+// with adds an enrollment code ({"enroll"}), which makes the visitor a
+// creator. A known key may send one too.
 func (c *client) register(s *auth.Signer, with map[string]string) error {
 	host, _ := os.Hostname()
 	in := map[string]string{"label": strings.TrimSpace("cubby CLI on " + firstNonEmpty(host, runtime.GOOS))}

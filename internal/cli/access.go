@@ -111,16 +111,6 @@ func (c *client) join(f *flags) error {
 	if err != nil {
 		return err
 	}
-	// A CLI without a device yet registers through the invite.
-	if c.apiKey == "" && c.signer == nil {
-		s, err := auth.NewSigner()
-		if err != nil {
-			return err
-		}
-		if err := c.register(s, map[string]string{"space": space, "invite": invite}); err != nil {
-			return err
-		}
-	}
 	var out struct{ ID, Access string }
 	if err := c.call("POST", "/v1/"+space+"/join", map[string]string{"invite": invite}, 200, &out); err != nil {
 		return err

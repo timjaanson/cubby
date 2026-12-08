@@ -121,12 +121,12 @@ export function inviteNotice(n, text) {
 }
 
 const ENROLL = {
-  create_not_allowed: ["You can't start a space here yet", "This server lets people start spaces after an invite. Open an invite link someone sent you, or a device link from a device where you already use it."],
+  create_not_allowed: ["You can't start a space here", "On this server only some people start spaces. If you do on another device, open a device link from it here (Link a device)."],
   enroll_code_invalid: ["This sign-up link doesn't work", "It was already used or has expired. Ask for a new one."],
   enroll_failed: ["This sign-up link didn't go through", "Reload the page to try again."],
 }
 
-// The notice kv.js shows when starting a space was refused, or an
+// The notice kv.js shows when creating a space was refused, or an
 // enrollment link failed: code is create_not_allowed, enroll_code_invalid
 // or enroll_failed.
 export function enrollNotice(code) {

@@ -135,8 +135,8 @@ func (s *Server) AdminHandler() http.Handler {
 		}
 		ok(w, r, map[string]any{"space": name, "owner": m.ID})
 	})
-	// A one-use code that lets one new visitor in: ?ttl= (default 7 days,
-	// at most 400) and ?label=.
+	// A one-use code that makes one visitor a creator: ?ttl= (default 7
+	// days, at most 400) and ?label=.
 	mux.HandleFunc("POST /enroll", func(w http.ResponseWriter, r *http.Request) {
 		ttl := 7 * 24 * time.Hour
 		if v := r.URL.Query().Get("ttl"); v != "" {
@@ -159,28 +159,45 @@ func (s *Server) AdminHandler() http.Handler {
 		}
 		ok(w, r, map[string]any{"id": ec.ID, "code": code, "label": ec.Label, "expires": ec.Expires, "server": s.cfg.Server.PublicURL})
 	})
-	// How a visitor got in, all the way up, and everyone below them.
-	mux.HandleFunc("GET /visitors/{visitor}/tree", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("visitor")
-		chain, below, found, err := s.store.Tree(id)
+	// Every visitor, creators first.
+	mux.HandleFunc("GET /visitors", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := s.store.Visitors()
 		if err != nil {
 			fail(w, r, err)
 			return
 		}
-		if !found {
-			fail(w, r, &apierr.Error{Status: 404, Code: "no_visitor", Message: "No visitor " + id + " exists or was recorded."})
+		ok(w, r, rows)
+	})
+	// Let a visitor create spaces (?note=), or stop them.
+	mux.HandleFunc("PUT /visitors/{visitor}/creator", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("visitor")
+		note := r.URL.Query().Get("note")
+		if len(note) > 64 {
+			fail(w, r, apierr.BadParam("note", "A note is at most 64 bytes."))
 			return
 		}
-		if below == nil {
-			below = []store.Enrolled{}
+		if note == "" {
+			note = "admin"
 		}
-		ok(w, r, map[string]any{"chain": chain, "below": below})
+		if err := s.store.SetCreator(id, true, note); err != nil {
+			fail(w, r, err)
+			return
+		}
+		ok(w, r, map[string]any{"id": id, "creator": true})
+	})
+	mux.HandleFunc("DELETE /visitors/{visitor}/creator", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("visitor")
+		if err := s.store.SetCreator(id, false, ""); err != nil {
+			fail(w, r, err)
+			return
+		}
+		ok(w, r, map[string]any{"id": id, "creator": false})
 	})
 	// Delete a visitor with everything they had, as expiry does.
 	mux.HandleFunc("DELETE /visitors/{visitor}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("visitor")
 		if !s.store.VisitorExists(id) {
-			fail(w, r, &apierr.Error{Status: 404, Code: "no_visitor", Message: "No visitor " + id + "."})
+			fail(w, r, store.ErrNoVisitor(id))
 			return
 		}
 		var devs []string

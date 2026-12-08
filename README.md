@@ -2,7 +2,7 @@
 
 A small back-end for live web apps. One binary serves a key-value store with live updates, so a static page gets shared state that everyone sees change as it happens. No accounts, no schema, no server code.
 
-- **No sign-up.** Each browser makes its own key pair and signs short-lived tokens with it. Nothing permanent crosses the wire. Starting a space takes an invite first, so knowing the API isn't enough to use your server.
+- **No sign-up.** Each browser makes its own key pair and signs short-lived tokens with it. Nothing permanent crosses the wire. Only people you choose create spaces, so knowing the API isn't enough to use your server.
 - **Private by default.** A space is invite-only. Everyone in it has one level: `read`, `post` (their own keys), `all` (common keys too) or `owner`.
 - **Live.** Watch a key or a pattern over one WebSocket per page, or plain HTTP long polling. Pulses carry cursors and other fast, unstored values.
 - **Safe with many writers.** Every write has a version, and `ifVersion` refuses a write if someone got there first.
@@ -42,7 +42,7 @@ cubby serve                                      # port 28229
 ```
 
 ```sh
-$ cubby join $(cubby admin enroll)                # starting spaces takes an invite or a code
+$ cubby join $(cubby admin enroll)                # creating spaces takes a code from the operator
 u_iz25cpcaiqvthdyi
 $ cubby new notes                                 # a private space you own
 notes-cedar-pilot-mango-frost

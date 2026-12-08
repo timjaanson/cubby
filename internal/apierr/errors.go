@@ -35,10 +35,10 @@ var (
 	InviteInvalid = &Error{Status: 404, Code: "invite_invalid",
 		Message: "This invite is unknown, expired, used up or revoked, or the space doesn't exist. Ask the space's owner for a new one."}
 	OwnerOnly = &Error{Status: 403, Code: "owner_only", Message: "Only an owner of this space can do this."}
-	// CreateNotAllowed is creating a space as a visitor who never redeemed
-	// an invite or enrollment code, where the server requires one.
+	// CreateNotAllowed is creating a space as a visitor the operator didn't
+	// make a creator, where the server requires that.
 	CreateNotAllowed = &Error{Status: 403, Code: "create_not_allowed",
-		Message: "Starting a space here takes an invite first. Open an invite link someone sent you, link this device from one where you already start spaces, or ask the operator for an enrollment code."}
+		Message: "On this server only some people start spaces. If you start spaces on another device, link this one from there; otherwise ask the server's operator."}
 )
 
 // TokenError is a token that was refused: code says why, as the auth

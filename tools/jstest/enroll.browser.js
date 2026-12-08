@@ -1,8 +1,8 @@
-// A server where only invited people start spaces, in a browser: a new
+// A server where only creators create spaces, in a browser: a new
 // browser's createSpace() is refused with a notice, #enroll= lets the same
 // visitor start spaces, and the share panel's "Link a device" link makes
 // another browser that visitor. Run against a fresh local server on 28991
-// with the default create = "invited", the code put in:
+// with the default create = "creators", the code put in:
 // code=$(cubby admin enroll --data DIR) && sed "s/ENROLL_CODE/$code/" tools/jstest/enroll.browser.js > /tmp/enroll.js
 // playwright-cli -s=enroll open && playwright-cli -s=enroll run-code --filename=/tmp/enroll.js
 async page => {
@@ -19,7 +19,7 @@ async page => {
   if (refused !== 'create_not_allowed') throw Error('a new browser started a space: ' + refused)
   await page.locator('cubby-notice').waitFor()
   const notice = await page.evaluate(() => document.querySelector('cubby-notice').shadowRoot.querySelector('.title').textContent)
-  if (!/can't start a space here yet/.test(notice)) throw Error('notice ' + notice)
+  if (!/can't start a space here/.test(notice)) throw Error('notice ' + notice)
 
   // The enrollment link: kv.js takes the code from the address and upgrades
   // the guest this browser already is.

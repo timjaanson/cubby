@@ -8,7 +8,7 @@
 #   devices.test.mjs pairing codes, accept, sign out
 #   spaces.test.mjs visitor().spaces() and db.batch()
 #   qr.test.mjs   share.js's QR encoder, decoded back with jsQR
-#   enroll.test.mjs only invited people start spaces: guests, invite, #enroll=, #pair=; db.claim()
+#   enroll.test.mjs only creators create: guests, invites, #enroll=, #pair=; db.claim()
 # Needs Go, Node 20+ and npm. Nothing here goes into the binary.
 set -eu
 cd "$(dirname "$0")"

@@ -77,8 +77,8 @@ type Config struct {
 		TrustedProxies []string `toml:"trusted_proxies"`
 		RateLimits     *bool    `toml:"rate_limits"`
 		PublicURL      string   `toml:"public_url"`
-		// Create says who may create spaces: "invited" (default) is visitors
-		// who redeemed an invite or an enrollment code, "anyone" is anyone.
+		// Create says who may create spaces: "creators" (default) is visitors
+		// the operator made creators, "anyone" is anyone.
 		Create string `toml:"create"`
 	} `toml:"server"`
 	Retention struct {
@@ -126,7 +126,7 @@ func Default() *Config {
 	c := &Config{}
 	c.Server.Listen = DefaultListen
 	c.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
-	c.Server.Create = CreateInvited
+	c.Server.Create = CreateCreators
 	c.Retention.VisitorIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.EmptyVisitorIdleTTL = Duration(30 * 24 * time.Hour)
 	c.Retention.SpaceIdleTTL = Duration(400 * 24 * time.Hour)
@@ -199,8 +199,8 @@ func Load(path string) (*Config, error) {
 		}
 		c.Trusted = append(c.Trusted, pfx)
 	}
-	if c.Server.Create != CreateInvited && c.Server.Create != CreateAnyone {
-		return nil, fmt.Errorf("config %s: create is \"invited\" or \"anyone\"", path)
+	if c.Server.Create != CreateCreators && c.Server.Create != CreateAnyone {
+		return nil, fmt.Errorf("config %s: create is \"creators\" or \"anyone\"", path)
 	}
 	if c.Limits.MaxPointSize < 1 || c.Limits.MaxSeriesPoints < 1 {
 		return nil, fmt.Errorf("config %s: max_point_size and max_series_points must be positive", path)
@@ -267,12 +267,12 @@ func Load(path string) (*Config, error) {
 }
 
 const (
-	CreateInvited = "invited"
-	CreateAnyone  = "anyone"
+	CreateCreators = "creators"
+	CreateAnyone   = "anyone"
 )
 
-// CreatorsOnly: creating a space needs a visitor who redeemed an invite or
-// an enrollment code.
+// CreatorsOnly: creating a space needs a visitor the operator made a
+// creator (cubby admin creator, or an enrollment code).
 func (c *Config) CreatorsOnly() bool { return c.Server.Create != CreateAnyone }
 
 func (c *Config) RateLimitsOn() bool {

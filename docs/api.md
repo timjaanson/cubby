@@ -18,10 +18,7 @@ payload {"aud": "https://cubby.example.com", "iat": 1794787200, "exp": 179479080
 
 **Registering.** The first request from a new key is `POST /v1/visitors`, signed by that key with the public JWK in the header as `jwk` (as ACME does), with an optional body `{"label": "Firefox on Linux"}`. It answers 201 `{"id": "u_...", "device": "<kid>"}`, or 200 if the key is already registered.
 
-The answer also has `creator`: whether this visitor may start spaces (`POST /v1/spaces`). By default only creators may, else 403 `create_not_allowed`. A visitor becomes one by redeeming any invite, or with an enrollment code, and stays one. `create = "anyone"` in the server config lets every visitor start spaces. Registering can do either on the way in:
-
-- `{"space", "invite"}`: registers and redeems the invite in one step. A failed invite is 404 `invite_invalid` and creates no visitor. Joining again with the same invite afterwards changes nothing.
-- `{"enroll": "enr_..."}`: a one-use code from `cubby admin enroll`. A key that already is a device may send it too, to make its visitor a creator (200). A wrong, used or expired one is 404 `enroll_code_invalid`; a visitor that already is a creator leaves the code unused.
+The answer also has `creator`: whether this visitor may create spaces (`POST /v1/spaces`). By default only creators may, else 403 `create_not_allowed`; the operator makes them (`cubby admin creator add`, or an enrollment code). `create = "anyone"` in the server config lets every visitor create spaces. `{"enroll": "enr_..."}` in the body uses a one-use code from `cubby admin enroll`, on registering or from a key that already is a device (200). A wrong, used or expired one is 404 `enroll_code_invalid`; a visitor that already is a creator leaves the code unused.
 
 **Sending.** `Authorization: Bearer <jwt>` on any request, or `?token=<jwt>` on reads (which avoids a CORS preflight). On a WebSocket, the first message is `{"op": "auth", "token": "<jwt>"}`.
 
@@ -54,7 +51,7 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 | `GET /health` | `{"ok": true, "version"}` |
 | `GET /kv.js`, `/share.js`, `/ui.js` | the JS client, the share panel, the page notices kv.js loads |
 | `GET /v1/time`, `/v1/limits` | server time `{"t"}`; the server's limits, named as in its config file |
-| `POST /v1/visitors` | register a key, optionally with `{"space", "invite"}` or `{"enroll"}`, above → `{"id", "device", "creator"}` |
+| `POST /v1/visitors` | register a key, optionally with `{"enroll"}`, above → `{"id", "device", "creator"}` |
 | `GET /v1/me` | `{"id", "device", "creator"}` |
 | `GET /v1/me/devices` | `{"id", "device", "items": [{"id", "label", "created", "lastSeen", "pairedBy", "current"}]}` |
 | `PATCH /v1/me/devices/{id or current}` | `{"label"}` |

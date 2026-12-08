@@ -26,9 +26,12 @@ const adminUsage = `cubby admin <command> [--data DIR]
   delete <space>    delete a space and its file
   owner <space> <visitor>
                     make a visitor an owner, for a space whose owners lost every device
+  visitors [--creators]
+                    every visitor: creator since, spaces owned, devices, last seen, note
+  creator add <visitor> [--label NOTE] | creator rm <visitor>
+                    let a visitor create spaces, or stop them (their spaces stay)
   enroll [--ttl D] [--label L]
-                    a one-use code that lets one visitor start spaces (7 days unless --ttl)
-  tree <visitor>    how a visitor came to start spaces, all the way up, and everyone they invited
+                    a one-use code that makes whoever uses it a creator (7 days unless --ttl)
   purge <visitor>   delete a visitor with their devices, data and memberships
   stats             totals, visitors and the largest spaces
   cleanup           run the hourly cleanup now
@@ -39,7 +42,7 @@ non-default data directory.
 `
 
 func cmdAdmin(args []string) int {
-	f, err := parseFlags(args, []string{"data", "ttl", "label"}, []string{"json"})
+	f, err := parseFlags(args, []string{"data", "ttl", "label"}, []string{"json", "creators"})
 	if err != nil {
 		return usageErr(err)
 	}
@@ -197,35 +200,53 @@ func cmdAdmin(args []string) int {
 				return err
 			}
 			fmt.Println(out.Code)
-			fmt.Fprintf(os.Stderr, "%s, one use, until %s. It lets one person start spaces: cubby join %s (CLI),\nor any page that loads kv.js from this server, opened with #enroll=%s at the end of its address.\n",
+			fmt.Fprintf(os.Stderr, "%s, one use, until %s. It makes one person a creator: cubby join %s (CLI),\nor any page that loads kv.js from this server, opened with #enroll=%s at the end of its address.\n",
 				out.ID, time.UnixMilli(out.Expires).Format("2006-01-02 15:04"), out.Code, out.Code)
 			return nil
-		case "tree":
-			if len(rest) != 1 {
-				return &cliError{code: 64, msg: "admin tree takes a visitor ID"}
+		case "visitors":
+			if len(rest) != 0 {
+				return &cliError{code: 64, msg: "admin visitors takes only --creators"}
 			}
-			resp, err := call("GET", "/visitors/"+url.PathEscape(rest[0])+"/tree")
+			resp, err := call("GET", "/visitors")
 			if err != nil {
 				return err
 			}
-			var out struct{ Chain, Below []store.Enrolled }
-			if err := decode(resp, &out); err != nil {
+			var rows []store.VisitorRow
+			if err := decode(resp, &rows); err != nil {
 				return err
 			}
-			for i, e := range out.Chain {
-				lead := "  from "
-				if i == 0 {
-					lead = ""
+			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(tw, "VISITOR\tCREATOR\tOWNS\tDEVICES\tLAST SEEN\tNOTE")
+			for _, r := range rows {
+				if f.bool("creators") && !r.Creator {
+					continue
 				}
-				fmt.Println(lead + describeEnrolled(e))
+				creator := "-"
+				if r.Creator {
+					creator = time.UnixMilli(r.CreatorSince).Format("2006-01-02")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%s\t%s\n", r.ID, creator, r.Owns, r.Devices, time.Unix(r.LastSeen, 0).Format("2006-01-02 15:04"), r.CreatorNote)
 			}
-			if len(out.Below) == 0 {
-				fmt.Println("brought in nobody")
-				return nil
+			return tw.Flush()
+		case "creator":
+			if len(rest) != 2 || (rest[0] != "add" && rest[0] != "rm") {
+				return &cliError{code: 64, msg: "admin creator takes add or rm, and a visitor ID"}
 			}
-			fmt.Printf("brought in %d:\n", len(out.Below))
-			for _, e := range out.Below {
-				fmt.Println(strings.Repeat("  ", e.Depth) + describeEnrolled(e))
+			method, path := "PUT", "/visitors/"+url.PathEscape(rest[1])+"/creator"
+			if rest[0] == "rm" {
+				method = "DELETE"
+			} else if l := f.str("label"); l != "" {
+				path += "?note=" + url.QueryEscape(l)
+			}
+			resp, err := call(method, path)
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			if rest[0] == "add" {
+				fmt.Println(rest[1], "may create spaces")
+			} else {
+				fmt.Println(rest[1], "may no longer create spaces; their spaces stay")
 			}
 			return nil
 		case "purge":
@@ -271,30 +292,6 @@ func cmdAdmin(args []string) int {
 }
 
 var errJSONPrinted = errors.New("printed as JSON")
-
-// describeEnrolled is one line of admin tree: who, how they got in, when.
-func describeEnrolled(e store.Enrolled) string {
-	var how string
-	switch e.Via {
-	case store.ViaInvite:
-		how = "invite " + e.Invite + " to " + e.Space
-	case store.ViaCode:
-		how = "enrollment code " + e.Code
-		if e.CodeLabel != "" {
-			how += " (" + e.CodeLabel + ")"
-		}
-	default:
-		how = "no record: from before v0.27, or never invited"
-	}
-	line := e.Visitor + "  " + how
-	if e.Created > 0 {
-		line += ", " + time.UnixMilli(e.Created).Format("2006-01-02 15:04")
-	}
-	if e.Gone {
-		line += " (deleted)"
-	}
-	return line
-}
 
 func humanBytes(n int64) string {
 	switch {

@@ -27,10 +27,10 @@ func cliServer(t *testing.T, create string) *store.Store {
 	return st
 }
 
-// Where creating needs an invite, a fresh CLI writes in open spaces as a
-// guest and starts spaces after an enrollment code or an invite.
+// Where only creators create, a fresh CLI writes in open spaces as a guest
+// and creates spaces once the operator makes it a creator.
 func TestCLICreatorsOnly(t *testing.T) {
-	st := cliServer(t, config.CreateInvited)
+	st := cliServer(t, config.CreateCreators)
 	owner, member, guest := t.TempDir(), t.TempDir(), t.TempDir()
 	if _, code := cli(t, owner, "new"); code != 3 {
 		t.Fatalf("new as a guest: %d", code)
@@ -48,12 +48,20 @@ func TestCLICreatorsOnly(t *testing.T) {
 	if _, c := cli(t, guest, "set", space+"/by/me/vote", "tacos"); c != 0 {
 		t.Fatalf("guest writes in an open space: %d", c)
 	}
-	link, _ := cli(t, owner, "invite", "new", space, "--access", "post", "--link", "https://example.com/")
-	if out, c := cli(t, member, "join", link); c != 0 || out != "post" {
+	// An invite gives a level, not creating.
+	link, _ := cli(t, owner, "invite", "new", space, "--access", "all", "--link", "https://example.com/")
+	if out, c := cli(t, member, "join", link); c != 0 || out != "all" {
 		t.Fatalf("fresh CLI joins by link: %d %q", c, out)
 	}
+	if _, c := cli(t, member, "new"); c != 3 {
+		t.Fatalf("invited member creates a space: %d", c)
+	}
+	id, _ := cli(t, member, "whoami")
+	if err := st.SetCreator(id, true, "test"); err != nil {
+		t.Fatal(err)
+	}
 	if _, c := cli(t, member, "new"); c != 0 {
-		t.Fatalf("member creates a space: %d", c)
+		t.Fatalf("member made a creator: %d", c)
 	}
 }
 

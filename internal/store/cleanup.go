@@ -111,7 +111,7 @@ func (s *Store) Cleanup() (rep CleanupReport, err error) {
 
 	// 1. Visitors past their idle time, with their by/ data and what they
 	// sent and received under to/.
-	rows, err := s.srv.Query(`SELECT id FROM visitors WHERE last_seen_at < ? OR (stored = 0 AND creator = 0 AND last_seen_at < ?)`,
+	rows, err := s.srv.Query(`SELECT id FROM visitors WHERE last_seen_at < ? OR (stored = 0 AND creator_since IS NULL AND last_seen_at < ?)`,
 		now-secs(r.VisitorIdleTTL), now-secs(r.EmptyVisitorIdleTTL))
 	if err != nil {
 		return rep, err
@@ -138,7 +138,7 @@ func (s *Store) Cleanup() (rep CleanupReport, err error) {
 	s.srv.Exec(`DELETE FROM api_keys WHERE device NOT IN (SELECT id FROM devices)`)
 	s.srv.Exec(`DELETE FROM pairing_codes WHERE coalesce(ended_at, expires) < ?`, nowMs-24*3600*1000)
 	s.pruneAPIKeys()
-	s.pruneEnrollments()
+	s.pruneEnrollCodes()
 
 	// 2. Idle spaces, unless pinned.
 	idle := now - secs(r.SpaceIdleTTL)
