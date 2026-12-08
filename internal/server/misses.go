@@ -6,7 +6,7 @@ import (
 )
 
 // missGuard makes guessing space names slow. Each address may touch a budget
-// of distinct spaces that don't exist (30 an hour). Touching the same missing
+// of distinct spaces that don't exist (misses_per_ip_per_hour, 30 by default). Touching the same missing
 // name again is free, so a page polling a deleted space costs one miss, not
 // one per poll. Missing keys inside a space that exists cost nothing.
 //
@@ -28,18 +28,13 @@ type seenSet struct {
 }
 
 const (
-	missesPerHour = 30
-	seenTTL       = time.Hour
-	maxSeenPerIP  = 256
-	maxSeenIPs    = 100_000
+	seenTTL      = time.Hour
+	maxSeenPerIP = 256
+	maxSeenIPs   = 100_000
 )
 
-func newMissGuard(limits ...int) *missGuard {
-	budget := missesPerHour
-	if len(limits) > 0 {
-		budget = limits[0]
-	}
-	g := &missGuard{budget: newLimiter(float64(budget), time.Hour, float64(budget)), now: time.Now, seen: map[string]*seenSet{}}
+func newMissGuard(perHour int) *missGuard {
+	g := &missGuard{budget: newLimiter(float64(perHour), time.Hour, float64(perHour)), now: time.Now, seen: map[string]*seenSet{}}
 	g.budget.now = g.clock
 	return g
 }

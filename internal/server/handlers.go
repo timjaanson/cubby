@@ -58,11 +58,6 @@ func (s *Server) read(c *reqCtx, t store.Target) error {
 	h.Set("ETag", etag(e.Version))
 	h.Set("KV-By", e.By())
 	writeMetadata(c, e.T, e.Expires)
-	if inm := c.r.Header.Get("If-None-Match"); inm != "" && strings.TrimPrefix(inm, "W/") == etag(e.Version) {
-		c.status = 304
-		c.w.WriteHeader(304)
-		return nil
-	}
 	valueHeaders(h, e)
 	h.Set("Content-Length", strconv.Itoa(len(e.Value)))
 	c.w.WriteHeader(200)
@@ -73,15 +68,10 @@ func (s *Server) read(c *reqCtx, t store.Target) error {
 }
 
 func parseIfVersion(r *http.Request) (*int64, error) {
-	raw := r.URL.Query().Get("ifVersion")
 	if !r.URL.Query().Has("ifVersion") {
-		im := strings.TrimSpace(r.Header.Get("If-Match"))
-		if im == "" {
-			return nil, nil
-		}
-		raw = strings.Trim(strings.TrimPrefix(im, "W/"), `"`)
+		return nil, nil
 	}
-	n, ok := parseUint(raw)
+	n, ok := parseUint(r.URL.Query().Get("ifVersion"))
 	if !ok {
 		return nil, apierr.BadParam("ifVersion", "ifVersion must be a version number, or 0 for \"only if it doesn't exist\".")
 	}

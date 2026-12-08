@@ -7,23 +7,21 @@ import (
 	"github.com/timjaanson/cubby/internal/apierr"
 )
 
-// checkServerVersion refuses a server.db from before v0.19 and returns the
-// older format it needs migrating from, 0 for none.
-func checkServerVersion(db *sql.DB, path string) (from int, err error) {
+// checkVersion refuses a database file in another format than want. A new
+// server.db (no tables yet) is fine when empty is.
+func checkVersion(db *sql.DB, path string, want int, empty bool) error {
 	var v, tables int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return 0, err
+		return err
 	}
 	db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables)
 	switch {
-	case tables == 0 || v == serverVersion:
-		return 0, nil
-	case v >= 2 && v <= 4:
-		return v, nil
-	case v > serverVersion:
-		return 0, fmt.Errorf("%s is format %d, from a newer cubby", path, v)
+	case v == want || (empty && tables == 0):
+		return nil
+	case v > want:
+		return fmt.Errorf("%s is format %d, from a newer cubby", path, v)
 	}
-	return 0, fmt.Errorf("%s is format %d, from a cubby before v0.19. v0.19 changed sign-in to device keys and starts with an empty data directory: move the old one away", path, v)
+	return fmt.Errorf("%s is format %d, from an older cubby. Start v0.28.0 on this data once to bring it to format %d, then this one", path, v, want)
 }
 
 type Device struct {

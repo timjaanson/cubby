@@ -24,8 +24,8 @@ func hasGrant(tx *sql.Tx, visitor string, now int64) bool {
 }
 
 // indexMembers adds a space file's members to visitor_spaces where they're
-// missing: when server.db is migrated from v0.19, and for a space file
-// copied in from elsewhere. Rescan calls it for every file it finds.
+// missing, as for a space file copied in from elsewhere. Rescan calls it
+// for every file it finds.
 func (s *Store) indexMembers(space string, db *sql.DB) error {
 	rows, err := db.Query(`SELECT visitor, min(created_at), max(created_at) FROM grants
 		WHERE until IS NULL OR until > ? GROUP BY visitor`, NowMs())

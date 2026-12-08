@@ -3,14 +3,17 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/timjaanson/cubby/internal/access"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/access"
 )
 
 // fakeGuard is a missGuard on a clock the test moves by hand, with a fixed
 // set of spaces that exist.
+const missesPerHour = 30
+
 type fakeGuard struct {
 	*missGuard
 	t      time.Time
@@ -19,7 +22,7 @@ type fakeGuard struct {
 
 func newFakeGuard() *fakeGuard {
 	f := &fakeGuard{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC), exists: map[string]bool{}}
-	f.missGuard = newMissGuard()
+	f.missGuard = newMissGuard(missesPerHour)
 	f.now = func() time.Time { return f.t }
 	return f
 }

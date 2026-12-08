@@ -173,7 +173,7 @@ func (s *Store) acquire(name string, ns *newSpace) (sp *spaceDB, created bool, e
 					return nil, false, fmt.Errorf("create space %s: %w", name, err)
 				}
 				created = true
-			} else if err := checkSpaceVersion(db, path); err != nil {
+			} else if err := checkVersion(db, path, spaceVersion, false); err != nil {
 				db.Close()
 				s.mu.Unlock()
 				return nil, false, err
@@ -303,7 +303,7 @@ func (s *Store) Rescan() error {
 		if err != nil {
 			return err
 		}
-		if err := checkSpaceVersion(db, s.spacePath(name)); err != nil {
+		if err := checkVersion(db, s.spacePath(name), spaceVersion, false); err != nil {
 			db.Close()
 			return err
 		}

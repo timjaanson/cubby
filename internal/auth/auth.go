@@ -11,7 +11,6 @@ package auth
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -78,12 +77,11 @@ func ParseKey(raw []byte) (*Key, error) {
 		if errX != nil || errY != nil || len(x) != 32 || len(y) != 32 {
 			return nil, fail("bad_key", "A P-256 key has x and y of 32 bytes each, base64url without padding.")
 		}
-		point := append(append([]byte{4}, x...), y...)
-		if _, err := ecdh.P256().NewPublicKey(point); err != nil {
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		if err != nil {
 			return nil, fail("bad_key", "This P-256 key is not a point on the curve.")
 		}
 		canon := `{"crv":"P-256","kty":"EC","x":"` + j.X + `","y":"` + j.Y + `"}`
-		pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
 		return &Key{Alg: "ES256", ID: thumbprint(canon), JWK: canon, ec: pub}, nil
 	case j.Kty == "OKP" && j.Crv == "Ed25519":
 		if errX != nil || len(x) != ed25519.PublicKeySize {

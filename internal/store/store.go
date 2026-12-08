@@ -91,36 +91,11 @@ func Open(cfg *config.Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	from, err := checkServerVersion(srv, filepath.Join(dir, "server.db"))
-	if err != nil {
+	if err := checkVersion(srv, filepath.Join(dir, "server.db"), serverVersion, true); err != nil {
 		srv.Close()
 		return nil, err
 	}
-	migrate := from != 0
-	var steps string
-	if from == 2 {
-		// v0.19 → v0.20: membership times, filled from the space files below.
-		steps += `ALTER TABLE visitor_spaces ADD COLUMN since INTEGER; ALTER TABLE visitor_spaces ADD COLUMN changed INTEGER;`
-	}
-	if from == 4 {
-		steps += `ALTER TABLE visitors DROP COLUMN creator;`
-	}
-	if from != 0 {
-		// v0.28: who may create spaces, filled from the space files below.
-		steps += `ALTER TABLE visitors ADD COLUMN creator_since INTEGER; ALTER TABLE visitors ADD COLUMN creator_note TEXT NOT NULL DEFAULT '';
-			DROP TABLE IF EXISTS enrollments;`
-	}
-	if steps != "" {
-		if _, err := srv.Exec(steps); err != nil {
-			srv.Close()
-			return nil, fmt.Errorf("migrate %s: %w", filepath.Join(dir, "server.db"), err)
-		}
-	}
-	setVersion := fmt.Sprintf("PRAGMA user_version = %d;", serverVersion)
-	if migrate {
-		setVersion = ""
-	}
-	if _, err := srv.Exec(serverSchema + setVersion); err != nil {
+	if _, err := srv.Exec(serverSchema + fmt.Sprintf("PRAGMA user_version = %d;", serverVersion)); err != nil {
 		srv.Close()
 		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, "server.db"), err)
 	}
@@ -132,22 +107,6 @@ func Open(cfg *config.Config) (*Store, error) {
 	if err := s.Rescan(); err != nil {
 		srv.Close()
 		return nil, err
-	}
-	if migrate {
-		// Rescan filled since and changed from the space files. Owners of a
-		// space may go on creating spaces; nobody else may.
-		owns, err := s.owners()
-		if err != nil {
-			srv.Close()
-			return nil, err
-		}
-		for id := range owns {
-			srv.Exec(`UPDATE visitors SET creator_since = ?, creator_note = 'owned a space at v0.28' WHERE id = ?`, NowMs(), id)
-		}
-		if _, err := srv.Exec(fmt.Sprintf("PRAGMA user_version = %d;", serverVersion)); err != nil {
-			srv.Close()
-			return nil, err
-		}
 	}
 	return s, nil
 }

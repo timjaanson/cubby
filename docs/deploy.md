@@ -23,7 +23,7 @@ Their paired devices are the same visitor. Anyone else they invite joins that sp
 
 ## Configuration
 
-Flags beat environment variables, which beat the config file: `--listen`/`-p` (`CUBBY_LISTEN`), `--data` (`CUBBY_DATA`), `--config` (`CUBBY_CONFIG`).
+Flags beat environment variables, which beat the config file: `--listen` (`CUBBY_LISTEN`, a port or an address), `--data` (`CUBBY_DATA`), `--config` (`CUBBY_CONFIG`).
 
 ```sh
 cubby config --defaults > cubby.toml     # every setting, commented, at its default

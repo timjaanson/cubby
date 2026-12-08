@@ -43,7 +43,7 @@ func TestDeviceKeys(t *testing.T) {
 	}
 }
 
-// Data from before v0.19 is refused with a clear message, not migrated.
+// Data in another format is refused with a clear message, not migrated.
 func TestRefusesOldData(t *testing.T) {
 	dir := t.TempDir()
 	db, err := openDB(filepath.Join(dir, "server.db"))
@@ -54,7 +54,7 @@ func TestRefusesOldData(t *testing.T) {
 	db.Close()
 	cfg := config.Default()
 	cfg.Server.DataDir = dir
-	if _, err := Open(cfg); err == nil || !strings.Contains(err.Error(), "v0.19") {
+	if _, err := Open(cfg); err == nil || !strings.Contains(err.Error(), "older cubby") {
 		t.Fatalf("old server.db: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func TestRefusesOldData(t *testing.T) {
 	db, _ = openDB(filepath.Join(dir2, "spaces", "old-cedar-pilot-mango.db"))
 	db.Exec(`CREATE TABLE meta (k TEXT PRIMARY KEY, v); PRAGMA user_version = 4`)
 	db.Close()
-	if _, err := Open(cfg); err == nil || !strings.Contains(err.Error(), "v0.19") {
+	if _, err := Open(cfg); err == nil || !strings.Contains(err.Error(), "older cubby") {
 		t.Fatalf("old space: %v", err)
 	}
 }

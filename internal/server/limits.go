@@ -1,10 +1,11 @@
 package server
 
 import (
-	"github.com/timjaanson/cubby/internal/config"
 	"math"
 	"sync"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/config"
 )
 
 // limiter is a set of token buckets, one per key (an IP or a visitor ID).
@@ -125,11 +126,7 @@ type limits struct {
 	misses           *missGuard
 }
 
-func newLimits(configs ...*config.Config) *limits {
-	cfg := config.Default()
-	if len(configs) > 0 {
-		cfg = configs[0]
-	}
+func newLimits(cfg *config.Config) *limits {
 	c := cfg.Limits
 	day := 24 * time.Hour
 	return &limits{
@@ -160,22 +157,10 @@ type watchCounter struct {
 	perIPLimit, totalLimit int
 }
 
-const (
-	maxWatchesPerIP = 50
-	maxWatches      = 1000
-)
-
 func (w *watchCounter) acquire(ip string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	perIP, total := w.perIPLimit, w.totalLimit
-	if perIP == 0 {
-		perIP = maxWatchesPerIP
-	}
-	if total == 0 {
-		total = maxWatches
-	}
-	if w.total >= total || w.perIP[ip] >= perIP {
+	if w.total >= w.totalLimit || w.perIP[ip] >= w.perIPLimit {
 		return false
 	}
 	w.total++

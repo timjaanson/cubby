@@ -126,25 +126,8 @@ function checkKey(k, patternOk = false) {
     `${JSON.stringify(k)} isn't a valid ${patternOk ? "key or pattern" : "key"}. Keys are 1 to 128 of A-Z a-z 0-9 . _ : - and can't be ".", "..", "watch", "series" or "pulse".` +
     (patternOk ? " A pattern is a prefix followed by *." : ""))
 }
-// The 4096 words generated names are made of. The server fills this in when
-// it serves the file, from the same list it uses itself.
-const WORDS = "__CUBBY_WORDS__".split(" ")
-const MAX_LABEL = 35
-
 // A space name is 16 to 63 lowercase letters, digits and single hyphens.
 const validSpace = name => typeof name === "string" && name.length >= 16 && name.length <= 63 && SPACE_RE.test(name)
-
-// newName returns the label (cleaned up) and four random words, 48 random bits.
-function newName(label = "") {
-  label = String(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_LABEL).replace(/-+$/, "")
-  // 65536 is a multiple of 4096, so the low 12 bits are unbiased. Four
-  // 3-letter words would be one character short of a valid name; redraw those.
-  let words
-  do {
-    words = Array.from(crypto.getRandomValues(new Uint16Array(4)), n => WORDS[n & 0xfff]).join("-")
-  } while (words.length < 16)
-  return label ? `${label}-${words}` : words
-}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -412,49 +395,10 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
   return ident
 }
 
-// Marks kv.js's own pulses, whose throttling is expected and not worth a warning.
-const QUIET = Symbol("quiet")
-
-// Pulses dropped by the client throttle, or refused by the server with 429.
-// One console.warn per 10 seconds at most, for all keys together: the first
-// right away, then a summary of what happened in between.
-const pulseReport = (() => {
-  const WINDOW = 10000
-  let counts = new Map(), last = -Infinity, timer = null
-  function flush() {
-    timer = null
-    if (!counts.size) return
-    const parts = []
-    for (const [path, c] of counts) {
-      const bits = []
-      if (c.client) bits.push(`${c.client} dropped (limit ${c.rate}/s)`)
-      if (c.server) bits.push(`${c.server} refused by the server (429)`)
-      parts.push(`${path.replace(/\/pulse$/, "")} ${bits.join(", ")}`)
-    }
-    console.warn(`cubby: pulses throttled since the last report: ${parts.join("; ")}. ` +
-      "The newest value per key is always sent. Pass { maxRate } to pulse() to change the limit.")
-    counts = new Map(); last = Date.now()
-  }
-  return {
-    count(path, kind, rate) {
-      const c = counts.get(path) || { client: 0, server: 0, rate }
-      c[kind]++
-      if (rate) c.rate = rate
-      counts.set(path, c)
-      if (!timer) {
-        timer = setTimeout(flush, Math.max(0, last + WINDOW - Date.now()))
-        timer.unref?.() // don't keep Node alive for a log line
-      }
-    },
-  }
-})()
-
-
 export function kv(space, opts = {}) {
   checkOptions(opts, ["server", "fetch", "keyName", "credentials", "apiKey", "WebSocket", "live"], "kv()")
   if (!validSpace(space)) {
-    const suggestion = newName(String(space ?? ""))
-    throw new KvError(0, "invalid_space", `"${space}" isn't a valid space name. Try ${suggestion}.`, { suggestion })
+    throw new KvError(0, "invalid_space", `"${space}" isn't a valid space name: 16 to 63 lowercase letters, digits and single hyphens. createSpace() makes one.`)
   }
   const server = (opts.server || SERVER).replace(/\/$/, "")
   const fetchFn = opts.fetch || globalThis.fetch.bind(globalThis)
@@ -525,14 +469,12 @@ export function kv(space, opts = {}) {
   async function sendPulse(path, body) {
     const res = await request("POST", path, { body, auth: true })
     if (res.ok) return true
-    const err = await fail(res)
-    if (err.status === 429) pulseReport.count(path, "server")
-    throw err
+    throw await fail(res)
   }
 
   // Per path: when the last send went out, and the value waiting for the next slot.
   const throttles = new Map()
-  function throttledPulse(path, body, rate = 20, report = true) {
+  function throttledPulse(path, body, rate = 20) {
     if (!(rate > 0) || rate === Infinity) return sendPulse(path, body)
     const gap = 1000 / rate
     let t = throttles.get(path)
@@ -541,10 +483,7 @@ export function kv(space, opts = {}) {
       t.last = Date.now()
       return sendPulse(path, body)
     }
-    if (t.waiting) {
-      t.waiting.resolve(false)
-      if (report) pulseReport.count(path, "client", rate)
-    }
+    t.waiting?.resolve(false)
     return new Promise((resolve, reject) => {
       t.waiting = { body, resolve, reject }
       if (t.timer) return
@@ -674,10 +613,10 @@ export function kv(space, opts = {}) {
       // replaced. maxRate: 0 sends everything at once.
       async pulse(key, value, o = {}) {
         checkKey(key)
-        checkOptions(o, ["maxRate", QUIET], "pulse()")
+        checkOptions(o, ["maxRate"], "pulse()")
         checkWrite(a)
         const path = (await a.pathOf(key)) + "/pulse"
-        return throttledPulse(path, jsonBody(value), o.maxRate ?? 20, !o[QUIET])
+        return throttledPulse(path, jsonBody(value), o.maxRate ?? 20)
       },
       pulses: (target, onPulse, o) => listenPulses(a, target, onPulse, o),
       // A last will: a pulse the server sends for you when your live
@@ -751,8 +690,7 @@ export function kv(space, opts = {}) {
       call(h.onLeave, id)
       changed()
     }
-    // The helper's own sends coalesce on purpose, so they aren't reported.
-    const beat = () => { if (!stopped) mine.pulse(key, { v: value }, { [QUIET]: true }).catch(warn) }
+    const beat = () => { if (!stopped) mine.pulse(key, { v: value }).catch(warn) }
     const stopListen = db.by("*").pulses(key, p => {
       if (p.mine || !p.by || stopped) return
       const v = p.value

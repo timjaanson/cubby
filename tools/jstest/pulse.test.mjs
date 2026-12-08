@@ -52,11 +52,8 @@ for (const [sendLive, listenLive] of [[false, false], [true, true], [false, true
   err = await a.shared.pulse("pulse", 1).catch(e => e)
   assert(err?.code === "invalid_key", "pulse is not a key")
 }
-// The client throttle: at most maxRate per key, newest value wins, one warning per window.
+// The client throttle: at most maxRate per key, newest value wins.
 {
-  const warns = []
-  const warn = console.warn
-  console.warn = (...a) => { const m = a.join(" "); if (m.startsWith("cubby: pulses")) warns.push(m) }
   const a = kv(space, { server: S, keyName: "p-throttle" })
   const b = kv(space, { server: S, keyName: "p-guest" })
   const got = []
@@ -71,19 +68,12 @@ for (const [sendLive, listenLive] of [[false, false], [true, true], [false, true
   assert(sent >= 2 && sent <= 5, "sent within the rate: " + sent)
   await until(() => got.includes(50), "newest value arrives")
   assert(got.length === sent && got.every((v, i) => i === 0 || v > got[i - 1]), "in order, only sent ones " + JSON.stringify(got))
-  await until(() => warns.length === 1, "one warning")
-  assert(/by\/u_\w+\/tilt \d+ dropped \(limit 20\/s\)/.test(warns[0]), "warning names key and limit: " + warns[0])
-  // More throttling right away is collected, not printed.
-  for (let i = 0; i < 30; i++) a.by("me").pulse("tilt", 100 + i)
-  await sleep(300)
-  assert(warns.length === 1, "no second warning within the window")
   // maxRate per call.
   const fast = kv(space, { server: S, keyName: "p-throttle2" })
   const rf = await Promise.all(Array.from({ length: 5 }, async (_, i) => { await sleep(i * 3); return fast.by("me").pulse("x", i, { maxRate: 1000 }) }))
   assert(rf.filter(Boolean).length >= 4, "maxRate raises the limit " + rf)
   const r0 = await Promise.all(Array.from({ length: 10 }, (_, i) => a.by("me").pulse("raw", i, { maxRate: 0 })))
   assert(r0.every(Boolean), "maxRate 0 sends all")
-  console.warn = warn
   stop()
 }
 console.log("pulse kv.js OK")

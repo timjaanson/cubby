@@ -2,13 +2,14 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/timjaanson/cubby/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/auth"
 )
 
 func bearer(tok string) []string { return []string{"Authorization", "Bearer " + tok} }

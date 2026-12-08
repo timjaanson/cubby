@@ -1,11 +1,8 @@
 package store
 
 // serverVersion is server.db's user_version and spaceVersion a space
-// file's. v0.19 (sign-in with device keys) started both over; older files
-// are refused, not migrated. Server version 2 (v0.19) is migrated to 3
-// (membership times in visitor_spaces). 2, 3 and 4 are migrated to 5
-// (visitors.creator_since, kept for visitors who own a space). Space version 5 is migrated to 6
-// (points.expires, for a ttl on series points).
+// file's. Other formats are refused; v0.28.0 was the last release that
+// migrated older ones.
 const (
 	serverVersion = 5
 	spaceVersion  = 6

@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"math/big"
 	"time"
 )
 
@@ -39,7 +38,11 @@ func NewEdSigner() (*Signer, error) {
 }
 
 func signerEC(priv *ecdsa.PrivateKey) (*Signer, error) {
-	pub, _ := json.Marshal(jwk{Kty: "EC", Crv: "P-256", X: b64.EncodeToString(pad32(priv.X)), Y: b64.EncodeToString(pad32(priv.Y))})
+	p, err := priv.PublicKey.Bytes() // 0x04 || x || y
+	if err != nil {
+		return nil, err
+	}
+	pub, _ := json.Marshal(jwk{Kty: "EC", Crv: "P-256", X: b64.EncodeToString(p[1:33]), Y: b64.EncodeToString(p[33:])})
 	k, err := ParseKey(pub)
 	if err != nil {
 		return nil, err
@@ -68,9 +71,10 @@ func SignerFromJWK(raw []byte) (*Signer, error) {
 	}
 	switch {
 	case j.Kty == "EC" && j.Crv == "P-256":
-		priv := &ecdsa.PrivateKey{D: new(big.Int).SetBytes(d)}
-		priv.Curve = elliptic.P256()
-		priv.X, priv.Y = priv.Curve.ScalarBaseMult(d)
+		priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d)
+		if err != nil {
+			return nil, errors.New("the key's private part isn't a P-256 key")
+		}
 		s, err := signerEC(priv)
 		if err == nil && s.Key.JWK != canonOf(j) {
 			return nil, errors.New("the key's private part doesn't match its public part")
@@ -98,7 +102,8 @@ func (s *Signer) PrivateJWK() json.RawMessage {
 	var j jwk
 	json.Unmarshal([]byte(s.Key.JWK), &j)
 	if s.ec != nil {
-		j.D = b64.EncodeToString(pad32(s.ec.D))
+		d, _ := s.ec.Bytes()
+		j.D = b64.EncodeToString(d)
 	} else {
 		j.D = b64.EncodeToString(s.ed.Seed())
 	}
@@ -133,13 +138,8 @@ func (s *Signer) sign(msg []byte) []byte {
 	if err != nil {
 		panic(err)
 	}
-	return append(pad32(r), pad32(sv)...)
-}
-
-func pad32(n *big.Int) []byte {
-	b := n.Bytes()
-	if len(b) >= 32 {
-		return b
-	}
-	return append(make([]byte, 32-len(b)), b...)
+	out := make([]byte, 64)
+	r.FillBytes(out[:32])
+	sv.FillBytes(out[32:])
+	return out
 }

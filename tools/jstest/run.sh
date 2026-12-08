@@ -23,7 +23,7 @@ port=28990
 # enroll.test.mjs gets one with the default, on the port below (28991 is
 # for the browser checks).
 printf '[server]\ncreate = "anyone"\n[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/cubby.toml"
-"$tmp/cubby" serve -p $port --data "$tmp/data" --config "$tmp/cubby.toml" --quiet &
+"$tmp/cubby" serve --listen $port --data "$tmp/data" --config "$tmp/cubby.toml" --quiet &
 pid=$!
 sleep 1
 S=http://localhost:$port
@@ -38,7 +38,7 @@ S=$S MOD="$tmp/kv.mjs" node devices.test.mjs
 S=$S MOD="$tmp/kv.mjs" node spaces.test.mjs
 MOD="$tmp/share.mjs" node qr.test.mjs
 printf '[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/invite.toml"
-"$tmp/cubby" serve -p $((port - 1)) --data "$tmp/data2" --config "$tmp/invite.toml" --quiet &
+"$tmp/cubby" serve --listen $((port - 1)) --data "$tmp/data2" --config "$tmp/invite.toml" --quiet &
 pid2=$!
 sleep 1
 code=$("$tmp/cubby" admin enroll --data "$tmp/data2" 2>/dev/null)

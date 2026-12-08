@@ -1,7 +1,6 @@
 package server
 
 import (
-	"github.com/timjaanson/cubby/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/auth"
 
 	"github.com/timjaanson/cubby/internal/config"
 	"github.com/timjaanson/cubby/internal/store"

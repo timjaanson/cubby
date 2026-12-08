@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/timjaanson/cubby/internal/access"
+	"github.com/timjaanson/cubby/internal/config"
 )
 
 func (c *client) add(f *flags) error {
@@ -64,7 +64,7 @@ func parseTime(flag, s string, now time.Time) (int64, error) {
 	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n >= 0 {
 		return n, nil
 	}
-	d, err := access.ParseDuration(s)
+	d, err := config.ParseDuration(s)
 	if err != nil {
 		return 0, usageCli("--" + flag + " takes a time in milliseconds since 1970, or a duration ago like 90m, 24h or 7d")
 	}

@@ -2,11 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"testing"
-
-	"github.com/timjaanson/cubby/internal/access"
-	"github.com/timjaanson/cubby/internal/config"
 )
 
 // expirePointsAt marks the points at these times of a series as due.
@@ -91,47 +87,5 @@ func TestPointExpiry(t *testing.T) {
 	}
 	if n, _ := s.PointCount(space); n != 2 {
 		t.Fatalf("points after sweep: %d", n)
-	}
-}
-
-func TestSpaceMigrationV5(t *testing.T) {
-	cfg := config.Default()
-	cfg.Server.DataDir = t.TempDir()
-	s, err := Open(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := newVisitor(t, s)
-	space, err := s.CreateSpace("", "", access.Default, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Write(context.Background(), WriteReq{Space: space, Area: "s", Key: "m5", Writer: id, Value: []byte("1"), Point: true, T: 1000}); err != nil {
-		t.Fatal(err)
-	}
-	path := s.spacePath(space)
-	s.Close()
-
-	// Turn the file back into a v0.20 one.
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`DROP INDEX points_by_expiry; ALTER TABLE points DROP COLUMN expires; PRAGMA user_version = 5;`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	s, err = Open(cfg)
-	if err != nil {
-		t.Fatalf("open v5: %v", err)
-	}
-	defer s.Close()
-	if _, err := s.Write(context.Background(), WriteReq{Space: space, Area: "s", Key: "m5", Writer: id, Value: []byte("2"), Point: true, T: NowMs(), TTL: 60}); err != nil {
-		t.Fatal(err)
-	}
-	pts, _, _, err := s.ReadPoints(space, "s", "m5", PointsQuery{Limit: 10})
-	if err != nil || len(pts) != 2 || pts[0].Expires != 0 || pts[1].Expires == 0 {
-		t.Fatalf("after migration: %+v %v", pts, err)
 	}
 }

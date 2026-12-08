@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/timjaanson/cubby/internal/access"
 	"github.com/timjaanson/cubby/internal/config"
 	"github.com/timjaanson/cubby/internal/names"
 )
@@ -57,10 +56,10 @@ var commandFlags = map[string]struct {
 func cmdHelp(cmd string) int {
 	switch cmd {
 	case "serve":
-		fmt.Printf(`serve [-p PORT | --listen ADDR] [--data DIR] [--config FILE] [--quiet]
+		fmt.Printf(`serve [--listen PORT|ADDR] [--data DIR] [--config FILE] [--quiet]
   Run the server on port %d, on every interface.
-  -p, --port 9000                  another port
-  --listen 127.0.0.1:9000          one interface only (also takes a bare port)
+  --listen 9000                    another port
+  --listen 127.0.0.1:9000          one interface only
   Env: CUBBY_LISTEN (port or address), CUBBY_DATA, CUBBY_CONFIG. Flags win over env,
   env wins over the config file. 'cubby config' shows the result.
   Data goes in %s, created if missing.
@@ -492,7 +491,7 @@ func (c *client) printToken(f *flags) error {
 	}
 	ttl := time.Hour
 	if f.has("ttl") {
-		d, err := access.ParseDuration(f.str("ttl"))
+		d, err := config.ParseDuration(f.str("ttl"))
 		if err != nil || d > time.Hour {
 			return usageCli("--ttl is a duration up to 1h, like 10m")
 		}

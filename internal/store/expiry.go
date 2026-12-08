@@ -9,31 +9,6 @@ import (
 	"github.com/timjaanson/cubby/internal/apierr"
 )
 
-// checkSpaceVersion refuses a space file from before sign-in with keys
-// (v0.19 started over with an empty data directory) and moves version 5
-// (v0.19, v0.20) to 6: points get an expiry.
-func checkSpaceVersion(db *sql.DB, path string) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v == 5 {
-		if _, err := db.Exec(fmt.Sprintf(`BEGIN;
-ALTER TABLE points ADD COLUMN expires INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX IF NOT EXISTS points_by_expiry ON points (expires) WHERE expires > 0;
-PRAGMA user_version = %d;
-COMMIT;`, spaceVersion)); err != nil {
-			db.Exec(`ROLLBACK`)
-			return fmt.Errorf("migrate %s to format %d: %w", path, spaceVersion, err)
-		}
-		v = spaceVersion
-	}
-	if v != spaceVersion {
-		return fmt.Errorf("%s is format %d, from a cubby before v0.19. v0.19 changed sign-in to device keys and starts with an empty data directory: move the old one away", path, v)
-	}
-	return nil
-}
-
 // nextExpiry is the earliest expiry of a key or a series point, 0 for none.
 func nextExpiry(q queryer) (int64, error) {
 	var next int64

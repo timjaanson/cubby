@@ -11,6 +11,7 @@ import (
 	"github.com/timjaanson/cubby/internal/access"
 	"github.com/timjaanson/cubby/internal/apierr"
 	"github.com/timjaanson/cubby/internal/auth"
+	"github.com/timjaanson/cubby/internal/config"
 	"github.com/timjaanson/cubby/internal/names"
 	"github.com/timjaanson/cubby/internal/store"
 )
@@ -295,7 +296,7 @@ func (s *Server) createPairing(c *reqCtx) error {
 	}
 	ttl := int64(store.PairingTTLDefault)
 	if in.TTL != nil {
-		d, err := access.TTL(in.TTL)
+		d, err := config.TTL(in.TTL)
 		ttl = d.Milliseconds()
 		if err != nil || ttl < store.PairingTTLMin || ttl > store.PairingTTLMax {
 			return apierr.BadParam("ttl", `ttl is 30 seconds to 1 hour ("30s" to "1h"). The default is 10 minutes.`)

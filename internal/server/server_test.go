@@ -165,9 +165,6 @@ func TestReadWriteDelete(t *testing.T) {
 	if h.Get("Content-Security-Policy") == "" || h.Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatal("missing security or CORS headers")
 	}
-	if s, _, _ := c.req("GET", sp+"/shared/question", "", "If-None-Match", v1); s != 304 {
-		t.Fatalf("If-None-Match: %d", s)
-	}
 
 	// Same bytes: no new version.
 	_, h, _ = c.req("PUT", sp+"/shared/question", "Pizza or tacos?", auth...)
@@ -186,8 +183,8 @@ func TestReadWriteDelete(t *testing.T) {
 	if s, _, b := c.req("PUT", sp+"/shared/question?ifVersion=0", "x", auth...); s != 412 || errCode(b) != "version_conflict" {
 		t.Fatalf("ifVersion=0 on existing: %d %s", s, b)
 	}
-	if s, _, b := c.req("PUT", sp+"/shared/question", "y", append(auth, "If-Match", v1)...); s != 200 {
-		t.Fatalf("If-Match: %d %s", s, b)
+	if s, _, b := c.req("PUT", sp+"/shared/question?ifVersion="+strings.Trim(v1, `"`), "y", auth...); s != 200 {
+		t.Fatalf("ifVersion: %d %s", s, b)
 	}
 
 	if s, _, b := c.req("PUT", sp+"/shared/empty", "", auth...); s != 400 || errCode(b) != "empty_value" {

@@ -11,7 +11,7 @@ import (
 
 // serveFlags are the flags that shape a server's config, shared by serve
 // and config so both resolve settings the same way.
-var serveFlags = []string{"listen", "port", "p", "data", "config"}
+var serveFlags = []string{"listen", "data", "config"}
 
 // serveConfig builds the config a server would run with: defaults, then the
 // config file, then environment variables, then flags. It doesn't touch the
@@ -30,15 +30,10 @@ func serveConfig(f *flags) (cfg *config.Config, sources []string, err error) {
 		return nil, nil, err
 	}
 
-	given := nonEmpty(f.str("listen"), f.str("port"), f.str("p"))
-	if len(given) > 1 {
-		return nil, nil, badUsage{fmt.Errorf("give one of --listen, --port or -p, not %d", len(given))}
-	}
-	listen := ""
+	listen := f.str("listen")
 	switch {
-	case len(given) == 1:
-		listen = given[0]
-		sources = append(sources, "--listen/--port "+listen)
+	case listen != "":
+		sources = append(sources, "--listen "+listen)
 	case os.Getenv("CUBBY_LISTEN") != "":
 		listen = os.Getenv("CUBBY_LISTEN")
 		sources = append(sources, "CUBBY_LISTEN="+listen)
@@ -73,7 +68,7 @@ func configErr(err error) int {
 	return 64
 }
 
-const configUsage = `cubby config [--defaults] [--config FILE] [-p PORT | --listen ADDR] [--data DIR]
+const configUsage = `cubby config [--defaults] [--config FILE] [--listen PORT|ADDR] [--data DIR]
 
 Print the server config as a TOML file, with a comment on every setting.
 

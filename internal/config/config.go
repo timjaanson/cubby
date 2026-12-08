@@ -3,6 +3,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -51,16 +52,56 @@ func parseSize(s string) (int64, error) {
 	return n * mult, nil
 }
 
-func ParseDuration(s string) (time.Duration, error) {
-	s = strings.TrimSpace(s)
-	if n, ok := strings.CutSuffix(s, "d"); ok {
-		v, err := strconv.Atoi(n)
-		if err != nil {
-			return 0, fmt.Errorf("bad duration %q", s)
+// TTL reads a duration from a JSON body: whole seconds, or a string like
+// "90s", "10m", "12h" or "14d". Zero and negative durations are refused.
+func TTL(raw json.RawMessage) (time.Duration, error) {
+	var n int64
+	if json.Unmarshal(raw, &n) == nil {
+		if n <= 0 {
+			return 0, fmt.Errorf("a duration is positive")
 		}
-		return time.Duration(v) * 24 * time.Hour, nil
+		return time.Duration(n) * time.Second, nil
 	}
-	return time.ParseDuration(s)
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return 0, fmt.Errorf(`a duration is seconds or a string like "90s", "10m", "12h" or "14d"`)
+	}
+	return ParseDuration(s)
+}
+
+// ParseDuration reads whole seconds ("3600") or "90s", "10m", "12h", "14d".
+// Units don't mix, so there's one way to write each value's meaning.
+func ParseDuration(s string) (time.Duration, error) {
+	bad := fmt.Errorf(`%q isn't a duration: give seconds or a string like "90s", "10m", "12h" or "14d"`, s)
+	if s == "" {
+		return 0, bad
+	}
+	unit := time.Second
+	num := s
+	switch s[len(s)-1] {
+	case 's':
+		num = s[:len(s)-1]
+	case 'm':
+		unit, num = time.Minute, s[:len(s)-1]
+	case 'h':
+		unit, num = time.Hour, s[:len(s)-1]
+	case 'd':
+		unit, num = 24*time.Hour, s[:len(s)-1]
+	}
+	if num == "" || len(num) > 12 {
+		return 0, bad
+	}
+	var v int64
+	for _, c := range num {
+		if c < '0' || c > '9' {
+			return 0, bad
+		}
+		v = v*10 + int64(c-'0')
+	}
+	if v <= 0 {
+		return 0, fmt.Errorf("a duration is positive")
+	}
+	return time.Duration(v) * unit, nil
 }
 
 type PinnedSpace struct {

@@ -145,13 +145,3 @@ func displayAddr(a net.Addr) string {
 	}
 	return "http://" + s
 }
-
-func nonEmpty(v ...string) []string {
-	var out []string
-	for _, s := range v {
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}

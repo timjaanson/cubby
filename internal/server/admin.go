@@ -9,7 +9,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/timjaanson/cubby/internal/access"
 	"log"
 	"net"
 	"net/http"
@@ -18,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/access"
 
 	"github.com/timjaanson/cubby/internal/apierr"
 	"github.com/timjaanson/cubby/internal/config"

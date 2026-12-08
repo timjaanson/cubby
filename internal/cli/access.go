@@ -7,12 +7,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"github.com/timjaanson/cubby/internal/auth"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/timjaanson/cubby/internal/auth"
 
 	"github.com/timjaanson/cubby/internal/names"
 )

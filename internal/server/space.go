@@ -16,6 +16,7 @@ import (
 
 	"github.com/timjaanson/cubby/internal/access"
 	"github.com/timjaanson/cubby/internal/apierr"
+	"github.com/timjaanson/cubby/internal/config"
 	"github.com/timjaanson/cubby/internal/names"
 	"github.com/timjaanson/cubby/internal/store"
 )
@@ -376,7 +377,7 @@ func ttlField(raw json.RawMessage, name string) (d time.Duration, set bool, err 
 	if isNull(raw) {
 		return 0, true, nil
 	}
-	d, err = access.TTL(raw)
+	d, err = config.TTL(raw)
 	if err != nil {
 		return 0, true, apierr.BadParam(name, name+": "+err.Error()+", or null for no end.")
 	}
