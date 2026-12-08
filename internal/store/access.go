@@ -385,6 +385,8 @@ func countGrants(tx *sql.Tx) error {
 type Joined struct {
 	Access access.Level
 	Until  *int64
+	Invite string // the invite's ID
+	By     string // who minted it
 }
 
 // Redeem turns an invite into a grant for visitor. Every
@@ -394,6 +396,7 @@ func (s *Store) Redeem(space, visitor, token string) (j Joined, err error) {
 	now := NowMs()
 	added, fresh := false, false
 	hash := names.HashSecret(token)
+	var inviteID, mintedBy string
 	err = s.withSpace(space, func(tx *sql.Tx) error {
 		source, level := "", access.None
 		var gUntil *int64
@@ -410,6 +413,7 @@ func (s *Store) Redeem(space, visitor, token string) (j Joined, err error) {
 				return err
 			}
 			level, _ = access.ParseLevel(lv)
+			inviteID, mintedBy = source, by.String
 			var have int
 			if tx.QueryRow(`SELECT 1 FROM grants WHERE visitor = ? AND source = ?`, visitor, source).Scan(&have) == nil {
 				source = "" // already redeemed: nothing to add
@@ -462,7 +466,7 @@ func (s *Store) Redeem(space, visitor, token string) (j Joined, err error) {
 		if err != nil {
 			return err
 		}
-		j = Joined{Access: r.Member, Until: gUntil}
+		j = Joined{Access: r.Member, Until: gUntil, Invite: inviteID, By: mintedBy}
 		return nil
 	})
 	if err == nil && added {

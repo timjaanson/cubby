@@ -12,6 +12,7 @@ space                 notes-cedar-pilot-mango-frost    owners, settings, invites
 ```
 
 - A **visitor** is an anonymous identity (`u_...`). A visitor has one or more **devices**, each a key pair. The private key never leaves the device; requests carry a token signed with it that lasts at most an hour.
+- A server is **invite-only** unless its operator opened it. A new device gets in through an invite link, a device link from one of your own devices, or an enrollment code from the operator, and nothing else. Once in, a visitor creates spaces and invites like anyone. See [New devices](#new-devices).
 - Everyone in a space has one **level**:
 
 | Level | May |
@@ -41,6 +42,8 @@ Leave a space private unless the user said strangers should see or change it. "F
 | a public page only they write | `read` | none |
 | a poll, quiz or sign-up strangers answer | `post` | invites for co-editors |
 | a public room anyone with the link writes in | `all` | the page URL |
+
+On an invite-only server (the default) strangers without an identity can read an open space but not write to it: `anyone: "post"` and `"all"` reach people who came in through some invite. For a public poll there, share an invite link with `access: "post"` rather than the bare page.
 
 Where data goes is the other choice pages get wrong:
 
@@ -108,6 +111,29 @@ await you.id()                                   // your visitor ID, made if thi
 - `createSpace({ prefix, name, anyone, inviters })`: `prefix` goes before four random words; `name` is a whole name of your own (16+ characters, fails if taken).
 - `spaces({ limit, after })` items: `space`, `access`, `via` (`created`, `invite`, `added`), `since`, `expires`, `members`, `lastActive`, `bytes`, `keys`, `settings`. The same on every paired device. Open spaces you only wrote to aren't listed. Space names are random words, so keep a title inside the space (`shared/title`) if the page needs one.
 
+### New devices
+
+On an invite-only server (the default) a browser that has never been here can read open spaces and redeem an invite link, but it can't create a space: registering answers 403 `enroll_required`, and kv.js shows a [notice](#page-notices). This hits every page that creates spaces the moment its person opens it on a phone or a second computer. A page that creates spaces gives a new browser a way in:
+
+| Who is opening it | Way in | What the page needs |
+|---|---|---|
+| someone invited to a space | the invite link | `db.open()`, as every page does |
+| the same person, from another device | a device link: `#pair=CODE` | `<cubby-share>` (its "Link a device" button), or `visitor().pair()` and show `p.url` |
+| someone new to the server | an enrollment link: `#enroll=CODE` from `cubby admin enroll` | nothing: kv.js uses it |
+
+A browser with no identity opened from a `#pair=` or `#enroll=` link uses it on its first signed request, `db.open()` included, and removes it from the address. A browser that already has an identity ignores `#pair=` (accepting it would replace that identity; see [Devices](#devices-and-backup-keys)).
+
+```js
+try {
+  space = (await visitor().createSpace({ prefix: "board" })).space
+} catch (err) {
+  if (err.code !== "enroll_required") throw err
+  showHowToGetIn()   // "Open this page on a device where you use it, and link this one. Or ask for an invite."
+}
+```
+
+Write the page so the way back is obvious: put `<cubby-share>` in it, or a "Use on another device" button that calls `visitor().pair()` and shows the link and a QR code (`qrSvg` from share.js). An empty first screen with only a "Create" button that fails on a new phone is the mistake to avoid.
+
 ### A page that is a room
 
 A page whose link is the room: the space travels in the address as `#space=...`, which invite links carry too.
@@ -147,7 +173,7 @@ await db.settings({ anyone: "read" })                           // owners
 - `me` from `db.open()`: `{ space, id, access, expires, canInvite, settings, usage, limits, invite, can(op, area) }`. `me.can("write", "shared")` checks before showing a control. `id` is `null` until this device has written or joined something.
 - A ban answers 403 `banned` everywhere in the space and removes grants, not data; delete their posts with `db.by(id).delete(key)`.
 
-The server also serves a ready-made panel with invite links, QR codes, members, visibility and a backup key button:
+The server also serves a ready-made panel with invite links, QR codes, members, visibility, a "Link a device" link for your own other devices, and a backup key button:
 
 ```html
 <script type="module" src="https://cubby.example.com/share.js"></script>
@@ -167,7 +193,8 @@ const p = await you.pair()           // { code, display: "K7M2X-9Q4PA", url: "<t
 showQr(p.url); showText(p.display)
 await p.done                         // { device }; rejects pairing_code_expired or _cancelled
 
-// On the other device. Never automatic: it replaces this device's identity.
+// On the other device. A new browser opened from p.url uses it by itself.
+// One that already is a visitor asks: accepting replaces that identity.
 if (you.pending() && confirm("Use this device as your account from the other one?")) await you.accept()
 
 await you.devices.list()             // [{ id, label, created, lastSeen, pairedBy, current }]
@@ -261,6 +288,31 @@ await db.batch([
 
 All or nothing: up to 100 writes in one request and one transaction, each checked as if sent alone, with the options of the single call. A `check` makes the batch depend on a key it doesn't write: it fails with `version_conflict` unless the key still has that version (`0`: doesn't exist). If one fails, nothing is written and the error has `details.index`. Changed keys take consecutive versions in order, and a watcher gets them in the same answer. Paths are as in the HTTP API (`shared/k`, `by/me/k`, `to/{id}/k`). One entry per key, except points to one series that each give their own `t`. The same array works in kv.js, the CLI (`cubby batch`) and HTTP. A batch counts as one write for rate limits, which makes it the way to send a device's readings or a backlog of points.
 
+## First one wins
+
+For several clients racing for the same job, where one should do it and the late ones drop out. A claim is a `shared/` key written only if it doesn't exist, with a `ttl`, renewed while the work runs.
+
+```js
+const c = await db.claim("job.2026-12-08", { ttl: "1m" })    // needs level all
+if (!c.won) return console.log(c.state, c.by, c.result)       // "working" by someone, or "done" with its result
+try {
+  const result = await work({ signal: c.signal })             // aborts if the claim is lost
+  await c.done(result)                                        // { state: "done", result } stays, no ttl
+} catch (err) {
+  await c.release()                                           // deleted: another client may try
+  throw err
+}
+```
+
+```sh
+cubby claim space/shared/job.42 --ttl 1m -- ./work.sh   # exit 2 if someone has it or it's done
+```
+
+- The key holds `{ state: "working" }` while claimed and `{ state: "done", result }` when finished. A late client sees which, and who (`by`).
+- kv.js and the CLI renew every ttl/3. If renewing fails for a whole ttl, or someone deletes the key, the claim is lost: `c.signal` aborts, and the CLI sends its command SIGTERM and exits 2.
+- `done` stays until deleted, so a claim on the same key later answers "done". Put what makes a run unique in the key (a date, a job ID).
+- It isn't a fence. A client whose claim expired may still be finishing, so work that must never run twice checks for itself, for example with its own `ifVersion` write at the end.
+
 ## Series
 
 ```js
@@ -297,12 +349,14 @@ await db.shared.add("m1", { temp: 21.4 }, { t: reading.time, ttl: "14d" })   // 
 | `no_visitor` | `db.to(id)` with an ID nobody has | |
 | `version_conflict` | `ifVersion` didn't match | read again; `update()` does this for you |
 | `bad_batch` | a batch write that isn't one set, delete or add; `details.index` names it | |
+| `enroll_required` | a new device on an invite-only server, without an invite or code | give it a way in: [New devices](#new-devices) |
+| `enroll_code_invalid` | an enrollment code that's wrong, used or expired | ask the operator for a new one |
 
 kv.js handles token errors itself: a wrong clock is corrected from the server's time, and a signed-out key registers again as a new visitor.
 
 ## Page notices
 
-In a page, kv.js shows one small notice when `db.open()` couldn't use an invite link, and nothing else. It loads `ui.js` from next to `kv.js` only then; outside a page (Node, workers) nothing loads.
+In a page, kv.js shows one small notice when `db.open()` couldn't use an invite link, or when this browser can't register on an invite-only server (`enroll_required`: "This browser isn't set up here yet"; `enroll_code_invalid`: "This sign-up link doesn't work"), and nothing else. It loads `ui.js` from next to `kv.js` only then; outside a page (Node, workers) nothing loads.
 
 | `me.invite` | notice |
 |---|---|
@@ -345,6 +399,7 @@ cubby add   home-cedar-pilot-mango-frost/shared/temp 21.1 --t 10m     # a readin
 cubby series home-cedar-pilot-mango-frost/shared/temp --since 24h       # newest first
 cubby series 'home-cedar-pilot-mango-frost/shared/env.*' --limit 20 --json   # several series, NDJSON with key
 cubby batch notes-cedar-pilot-mango-frost writes.json   # the same JSON array as db.batch()
+cubby claim notes-cedar-pilot-mango-frost/shared/job.1 -- ./work.sh   # first one wins, see above
 cubby pulse space/shared/doorbell ding;  cubby pulses 'space/shared/*'
 cubby info notes-cedar-pilot-mango-frost        # your level, settings, usage and limits, as JSON
 ```
@@ -357,7 +412,8 @@ Signing in, sharing and devices:
 cubby token [--ttl 10m]                          # a JWT for curl, 1 hour by default
 cubby invite new <space> [--access post] [--uses 1] [--ttl 1d] [--link URL]
 cubby invite new <space> --access owner          # one use, at most 7 days
-cubby join <link>                                # or: cubby join <space> <invite>
+cubby join <link>                                # or: cubby join <space> <invite>; on a new machine this is how it gets in
+cubby join enr_...                               # an enrollment code from the operator: a new visitor, no space
 cubby settings <space> --anyone read | member ls|set|rm | invite ls|set|rm | drop <space>
 cubby device pair                                # prints a code and waits
 cubby device accept K7M2X-9Q4PA                  # on the other machine

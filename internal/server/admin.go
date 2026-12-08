@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/timjaanson/cubby/internal/apierr"
+	"github.com/timjaanson/cubby/internal/config"
 	"github.com/timjaanson/cubby/internal/names"
 	"github.com/timjaanson/cubby/internal/store"
 	"github.com/timjaanson/cubby/internal/version"
@@ -133,6 +134,67 @@ func (s *Server) AdminHandler() http.Handler {
 			return
 		}
 		ok(w, r, map[string]any{"space": name, "owner": m.ID})
+	})
+	// A one-use code that lets one new visitor in: ?ttl= (default 7 days,
+	// at most 400) and ?label=.
+	mux.HandleFunc("POST /enroll", func(w http.ResponseWriter, r *http.Request) {
+		ttl := 7 * 24 * time.Hour
+		if v := r.URL.Query().Get("ttl"); v != "" {
+			d, err := config.ParseDuration(v)
+			if err != nil || d < time.Minute || d > 400*24*time.Hour {
+				fail(w, r, apierr.BadParam("ttl", "ttl is a duration from 1m to 400d, like 30m, 12h or 14d."))
+				return
+			}
+			ttl = d
+		}
+		label := r.URL.Query().Get("label")
+		if len(label) > 64 {
+			fail(w, r, apierr.BadParam("label", "A label is at most 64 bytes."))
+			return
+		}
+		ec, code, err := s.store.CreateEnrollCode(label, ttl.Milliseconds())
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		ok(w, r, map[string]any{"id": ec.ID, "code": code, "label": ec.Label, "expires": ec.Expires, "server": s.cfg.Server.PublicURL})
+	})
+	// How a visitor got in, all the way up, and everyone below them.
+	mux.HandleFunc("GET /visitors/{visitor}/tree", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("visitor")
+		chain, below, found, err := s.store.Tree(id)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		if !found {
+			fail(w, r, &apierr.Error{Status: 404, Code: "no_visitor", Message: "No visitor " + id + " exists or was recorded."})
+			return
+		}
+		if below == nil {
+			below = []store.Enrolled{}
+		}
+		ok(w, r, map[string]any{"chain": chain, "below": below})
+	})
+	// Delete a visitor with everything they had, as expiry does.
+	mux.HandleFunc("DELETE /visitors/{visitor}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("visitor")
+		if !s.store.VisitorExists(id) {
+			fail(w, r, &apierr.Error{Status: 404, Code: "no_visitor", Message: "No visitor " + id + "."})
+			return
+		}
+		var devs []string
+		if ds, err := s.store.Devices(id, ""); err == nil {
+			for _, d := range ds {
+				devs = append(devs, d.ID)
+			}
+		}
+		if err := s.store.PurgeVisitor(id); err != nil {
+			fail(w, r, err)
+			return
+		}
+		s.signOutLive(devs)
+		ok(w, r, map[string]any{"deleted": id})
 	})
 	mux.HandleFunc("POST /cleanup", func(w http.ResponseWriter, r *http.Request) {
 		rep, err := s.Cleanup()

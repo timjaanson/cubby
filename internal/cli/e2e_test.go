@@ -30,6 +30,7 @@ func cli(t *testing.T, home string, args ...string) (string, int) {
 
 func TestCLISharing(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -132,6 +133,7 @@ func TestCLISharing(t *testing.T) {
 
 func TestCLIMetadata(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -199,6 +201,7 @@ func TestCLIWriteDoesNotRetryRateLimit(t *testing.T) {
 
 func TestCLIToInboxAndBans(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -252,6 +255,7 @@ func TestCLIToInboxAndBans(t *testing.T) {
 
 func TestCLIDevices(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)

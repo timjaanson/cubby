@@ -108,6 +108,7 @@ func TestDeadlinesAndTTLValidation(t *testing.T) {
 
 func TestLimitsAndBudgetsMatchConfiguration(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Limits.WriteBurst = 2
 	cfg.Limits.WritesPerMinute = 1

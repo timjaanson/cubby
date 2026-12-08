@@ -35,6 +35,10 @@ var (
 	InviteInvalid = &Error{Status: 404, Code: "invite_invalid",
 		Message: "This invite is unknown, expired, used up or revoked, or the space doesn't exist. Ask the space's owner for a new one."}
 	OwnerOnly = &Error{Status: 403, Code: "owner_only", Message: "Only an owner of this space can do this."}
+	// EnrollRequired is a new key on an invite-only server without an
+	// invite or enrollment code.
+	EnrollRequired = &Error{Status: 403, Code: "enroll_required",
+		Message: "This server lets new people in only through an invite. Open an invite link someone sent you, add this device from one you already use (a pairing code or link), or ask the operator for an enrollment code."}
 )
 
 // TokenError is a token that was refused: code says why, as the auth

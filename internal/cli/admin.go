@@ -26,6 +26,10 @@ const adminUsage = `cubby admin <command> [--data DIR]
   delete <space>    delete a space and its file
   owner <space> <visitor>
                     make a visitor an owner, for a space whose owners lost every device
+  enroll [--ttl D] [--label L]
+                    a one-use code that lets one new visitor in (7 days unless --ttl)
+  tree <visitor>    how a visitor got in, all the way up, and everyone they brought in
+  purge <visitor>   delete a visitor with their devices, data and memberships
   stats             totals, visitors and the largest spaces
   cleanup           run the hourly cleanup now
 
@@ -35,7 +39,7 @@ non-default data directory.
 `
 
 func cmdAdmin(args []string) int {
-	f, err := parseFlags(args, []string{"data"}, []string{"json"})
+	f, err := parseFlags(args, []string{"data", "ttl", "label"}, []string{"json"})
 	if err != nil {
 		return usageErr(err)
 	}
@@ -170,6 +174,71 @@ func cmdAdmin(args []string) int {
 			resp.Body.Close()
 			fmt.Println(rest[1], "is an owner of", rest[0])
 			return nil
+		case "enroll":
+			if len(rest) != 0 {
+				return &cliError{code: 64, msg: "admin enroll takes only --ttl and --label"}
+			}
+			q := url.Values{}
+			if v := f.str("ttl"); v != "" {
+				q.Set("ttl", v)
+			}
+			if v := f.str("label"); v != "" {
+				q.Set("label", v)
+			}
+			resp, err := call("POST", "/enroll?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			var out struct {
+				ID, Code, Label, Server string
+				Expires                 int64
+			}
+			if err := decode(resp, &out); err != nil {
+				return err
+			}
+			fmt.Println(out.Code)
+			fmt.Fprintf(os.Stderr, "%s, one use, until %s. On the new device: cubby join %s (CLI),\nor any page that loads kv.js from this server, opened with #enroll=%s at the end of its address.\n",
+				out.ID, time.UnixMilli(out.Expires).Format("2006-01-02 15:04"), out.Code, out.Code)
+			return nil
+		case "tree":
+			if len(rest) != 1 {
+				return &cliError{code: 64, msg: "admin tree takes a visitor ID"}
+			}
+			resp, err := call("GET", "/visitors/"+url.PathEscape(rest[0])+"/tree")
+			if err != nil {
+				return err
+			}
+			var out struct{ Chain, Below []store.Enrolled }
+			if err := decode(resp, &out); err != nil {
+				return err
+			}
+			for i, e := range out.Chain {
+				lead := "  from "
+				if i == 0 {
+					lead = ""
+				}
+				fmt.Println(lead + describeEnrolled(e))
+			}
+			if len(out.Below) == 0 {
+				fmt.Println("brought in nobody")
+				return nil
+			}
+			fmt.Printf("brought in %d:\n", len(out.Below))
+			for _, e := range out.Below {
+				fmt.Println(strings.Repeat("  ", e.Depth) + describeEnrolled(e))
+			}
+			return nil
+		case "purge":
+			if len(rest) != 1 {
+				return &cliError{code: 64, msg: "admin purge takes a visitor ID"}
+			}
+			resp, err := call("DELETE", "/visitors/"+url.PathEscape(rest[0]))
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			fmt.Println("deleted", rest[0])
+			return nil
 		case "cleanup":
 			resp, err := call("POST", "/cleanup")
 			if err != nil {
@@ -202,6 +271,32 @@ func cmdAdmin(args []string) int {
 }
 
 var errJSONPrinted = errors.New("printed as JSON")
+
+// describeEnrolled is one line of admin tree: who, how they got in, when.
+func describeEnrolled(e store.Enrolled) string {
+	var how string
+	switch e.Via {
+	case store.ViaInvite:
+		how = "invite " + e.Invite + " to " + e.Space
+	case store.ViaCode:
+		how = "enrollment code " + e.Code
+		if e.CodeLabel != "" {
+			how += " (" + e.CodeLabel + ")"
+		}
+	case store.ViaOpen:
+		how = "open registration"
+	default:
+		how = "from before enrollments were recorded"
+	}
+	line := e.Visitor + "  " + how
+	if e.Created > 0 {
+		line += ", " + time.UnixMilli(e.Created).Format("2006-01-02 15:04")
+	}
+	if e.Gone {
+		line += " (deleted)"
+	}
+	return line
+}
 
 func humanBytes(n int64) string {
 	switch {

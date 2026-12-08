@@ -16,7 +16,14 @@ payload {"aud": "https://cubby.example.com", "iat": 1794787200, "exp": 179479080
 - `exp - iat` at most 3600 s. `iat` at most 5 minutes ahead, `exp` not passed (5 minutes of skew allowed).
 - `GET /v1/time` returns `{"t": ms}` with no auth, for a client whose clock is off.
 
-**Registering.** The first request from a new key is `POST /v1/visitors`, signed by that key with the public JWK in the header as `jwk` (as ACME does), optional body `{"label": "Firefox on Linux"}`. It answers 201 `{"id": "u_...", "device": "<kid>"}`, or 200 if the key is already registered.
+**Registering.** The first request from a new key is `POST /v1/visitors`, signed by that key with the public JWK in the header as `jwk` (as ACME does), with an optional body `{"label": "Firefox on Linux"}`. It answers 201 `{"id": "u_...", "device": "<kid>"}`, or 200 if the key is already registered.
+
+An invite-only server (the default) takes a new key only with one of:
+
+- `{"space", "invite"}`: registers and redeems the invite in one step. A failed invite is 404 `invite_invalid` and creates no visitor. Joining again with the same invite afterwards changes nothing.
+- `{"enroll": "enr_..."}`: a one-use code from `cubby admin enroll`. A wrong, used or expired one is 404 `enroll_code_invalid`.
+
+Without either it's 403 `enroll_required`. An open server (`enroll = "open"`) takes both bodies too and also registers without them. `POST /v1/pair` (another device for an existing visitor) works on both.
 
 **Sending.** `Authorization: Bearer <jwt>` on any request, or `?token=<jwt>` on reads (which avoids a CORS preflight). On a WebSocket, the first message is `{"op": "auth", "token": "<jwt>"}`.
 
@@ -49,7 +56,7 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 | `GET /health` | `{"ok": true, "version"}` |
 | `GET /kv.js`, `/share.js`, `/ui.js` | the JS client, the share panel, the page notices kv.js loads |
 | `GET /v1/time`, `/v1/limits` | server time `{"t"}`; the server's limits, named as in its config file |
-| `POST /v1/visitors` | register a key, above |
+| `POST /v1/visitors` | register a key: `{"label", "space", "invite"}` or `{"label", "enroll"}`, above |
 | `GET /v1/me` | `{"id", "device"}` |
 | `GET /v1/me/devices` | `{"id", "device", "items": [{"id", "label", "created", "lastSeen", "pairedBy", "current"}]}` |
 | `PATCH /v1/me/devices/{id or current}` | `{"label"}` |
@@ -194,8 +201,8 @@ Areas: `shared/{key}`, `by/{id|me}/{key}`, `to/{id|me|owners}/{key}` (send), `in
 |---|---|
 | 400 | `invalid_space` (+`suggestion`), `invalid_key`, `too_many_series` (+`limit`), `invalid_parameter` (+`parameter`), `invalid_settings`, `invalid_encoding`, `empty_value`, `json_too_deep`, `bad_batch` (+`index`), `bad_key`, `bad_message`, `id_in_use` |
 | 401 | `missing_token`, `unknown_key`, `token_expired`, `token_not_yet_valid`, `wrong_audience`, `token_too_long`, `bad_signature`, `bad_token`, `invalid_api_key` (+`serverTime`) |
-| 403 | `no_access` (+`need`), `owner_only`, `not_yours`, `not_member`, `exceeds_rights`, `banned` (+`expires`), `api_key_not_allowed`, `api_key_space` |
-| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `invite_invalid` (+`reason` for a real invite that ended), `no_visitor`, `bad_pairing_code` |
+| 403 | `no_access` (+`need`), `owner_only`, `not_yours`, `not_member`, `exceeds_rights`, `banned` (+`expires`), `api_key_not_allowed`, `api_key_space`, `enroll_required` |
+| 404 | `no_space` (missing, or private and not yours to see), `not_found`, `invite_invalid` (+`reason` for a real invite that ended), `no_visitor`, `bad_pairing_code`, `enroll_code_invalid` |
 | 405 | `method_not_allowed` (+`allow`) |
 | 409 | `space_exists`, `is_series`, `not_series`, `last_device`, `same_visitor`, `too_many_pairing_codes`, `identity_changed` |
 | 410 | `version_expired`, `pairing_code_used`, `pairing_code_expired`, `pairing_code_cancelled` |

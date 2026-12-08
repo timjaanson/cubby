@@ -13,7 +13,7 @@ const usage = `cubby: a key-value store over plain HTTP, server and client in on
 Server:
   cubby serve [-p PORT]           run the server, port 28229 unless told (see 'cubby help serve')
   cubby config [--defaults]       print the server config as TOML, to check it or start a file
-  cubby admin <command>           look after the server's data (spaces, export, delete, owner, stats, cleanup)
+  cubby admin <command>           look after the server's data (enroll, tree, spaces, stats, ...)
 
 Client (talks to --server or $CUBBY_SERVER, default http://localhost:28229; a bare port means localhost):
   cubby new [prefix] [--anyone L]  create a space you own; private unless --anyone read|post|all
@@ -25,6 +25,7 @@ Client (talks to --server or $CUBBY_SERVER, default http://localhost:28229; a ba
   cubby ls <pattern>               list keys, one tab-separated line per item
   cubby watch <path>               print what exists, then changes as they happen
   cubby update <path>              read, change with --exec or $EDITOR, write back safely
+  cubby claim <path> [-- cmd]      first one wins: hold a key while cmd runs, then mark it done
   cubby add <path> [value]         add a point to a series
   cubby series <path or pattern>   print a series' points, newest first
   cubby pulse <path> [value]       send a pulse: not stored, only for whoever listens now
@@ -43,6 +44,7 @@ Signing in (the first command that needs it makes this machine's key, ES256):
 Sharing (levels: read < post < all < owner; banned keeps someone out):
   cubby invite new <space> [--access L] [--link URL] mint an invite: any number of uses, 7 days
   cubby join <link> | join <space> <invite>          redeem an invite on this machine
+  cubby join <enr_... code>                          get in with an enrollment code (invite-only servers)
   cubby settings <space> | invite ls|set|rm | member ls|set|rm
   cubby drop <space>
 

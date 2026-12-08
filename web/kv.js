@@ -39,6 +39,18 @@
 // visitor().backup() somewhere safe. Your spaces on every device:
 // visitor().spaces().
 //
+// New devices: servers are invite-only unless the operator opened them. A
+// browser that was never here gets in through an invite link, a device
+// link from one of your own devices (#pair=..., from visitor().pair() or
+// <cubby-share>'s "Link a device"), or #enroll=... from the operator.
+// Otherwise createSpace() throws enroll_required and a notice explains. A
+// page that creates spaces must offer one of these: put <cubby-share> in
+// it, or a "use on another device" button. See "New devices" in usage.md.
+//
+// First one wins, for a job several clients race for:
+//   const c = await db.claim("job.42", { ttl: "1m" })   // c.won, c.signal
+//   if (c.won) { await work(c.signal); await c.done(result) }  // or c.release()
+//
 // Inviting. An invite gives a level, at most your own:
 //   const { link } = await db.invites.create()                   // all, any uses, 7 days
 //   const { link } = await db.invites.create({ access: "post" }) // can't change db.shared
@@ -319,7 +331,11 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       await load()
       return signer && id ? { token: await mint(), id } : null
     },
-    async get() {
+    // with: { space, invite } or { enroll } to register with, which an
+    // invite-only server needs for a new device. Without it, a fresh
+    // device opened from a pairing link (#pair=...) becomes that visitor,
+    // and #enroll=... in the address is used.
+    async get(withProof) {
       const cur = await ident.peek()
       if (cur) return cur
       if (given) {
@@ -332,12 +348,33 @@ function identity(server, keyName, fetchFn, { credentials, apiKey } = {}) {
       }
       if (!pending) pending = (async () => {
         const s = await ident.signer()
-        const res = await fetchFn(server + "/v1/visitors", {
-          method: "POST", headers: { Authorization: "Bearer " + await s.token(aud, Date.now() + skew, true, 300) },
-          body: JSON.stringify({ label: deviceLabel() }),
-        })
-        const body = await res.json().catch(() => ({}))
-        if (!res.ok) throw http(res, body)
+        const post = async (path, body) => {
+          const res = await fetchFn(server + path, {
+            method: "POST", headers: { Authorization: "Bearer " + await s.token(aud, Date.now() + skew, true, 300) },
+            body: JSON.stringify({ label: deviceLabel(), ...body }),
+          })
+          return [res, await res.json().catch(() => ({}))]
+        }
+        const pairCode = withProof ? null : takeHashParam("pair")
+        if (pairCode) {
+          const [res, body] = await post("/v1/pair", { code: pairCode })
+          if (res.ok) {
+            id = body.id
+            await save()
+            return { token: await mint(), id }
+          }
+          console.warn("cubby: the pairing link didn't work:", body.message || res.status)
+        }
+        let proof = withProof
+        if (!proof) {
+          const code = takeHashParam("enroll")
+          if (code) proof = { enroll: code }
+        }
+        const [res, body] = await post("/v1/visitors", proof || {})
+        if (!res.ok) {
+          if (body.error === "enroll_required" || body.error === "enroll_code_invalid") enrollNotice(body.error)
+          throw http(res, body)
+        }
         id = body.id
         await save()
         return { token: await mint(), id }
@@ -1107,9 +1144,17 @@ export function kv(space, opts = {}) {
         throw new KvError(0, "invalid_option", "open() takes notice: true, false or a function.")
       }
       const token = "invite" in o ? o.invite : takeHashParam("invite")
+      // Opened from a device or enrollment link: sign in with it first, so
+      // the level below is this visitor's.
+      if (!token && !ident.fixed && (hashParams().has("pair") || hashParams().has("enroll")) && !(await ident.peek())) {
+        await ident.get().catch(err => console.warn("cubby:", err.message))
+      }
       let invite = null
       if (token) {
         try {
+          // A new device comes in through the invite: an invite-only
+          // server takes no other way.
+          if (!ident.fixed && !(await ident.peek())) await ident.get({ space, invite: token })
           await call("POST", "join", { body: { invite: token } })
           invite = { status: "redeemed", reason: null }
         } catch (err) {
@@ -1129,6 +1174,72 @@ export function kv(space, opts = {}) {
       }
       if (invite && hook) inviteNotice(me, hook)
       return me
+    },
+
+    // First one wins: shared/<key> as { state: "working" } with ttl
+    // (default "1m", at least 15 s), written only if it doesn't exist, kept
+    // alive every ttl/3. Lost: { won: false, state: "working" | "done", by,
+    // result }. Won: { won: true, signal, done(result), release() }. signal
+    // aborts if the claim is lost (someone deleted it, or renewing failed
+    // for a whole ttl). done() leaves { state: "done", result } for good;
+    // release() deletes it for another try. Not a fence: a client that lost
+    // its claim may still be finishing, so work that must not run twice
+    // checks for itself. Needs level all.
+    async claim(key, o = {}) {
+      checkOptions(o, ["ttl"], "claim()")
+      const ttl = o.ttl ?? "1m"
+      const ms = durationMs(ttl, "ttl")
+      if (ms < 15000) throw new KvError(0, "invalid_option", "claim() takes a ttl of at least 15 seconds.")
+      const area = db.shared
+      let version
+      for (let attempt = 0; ; attempt++) {
+        try {
+          ({ version } = await area.set(key, { state: "working" }, { ifVersion: 0, ttl }))
+          break
+        } catch (err) {
+          if (err.code !== "version_conflict") throw err
+          const cur = await area.get(key)
+          if (!cur && attempt === 0) continue // it ended just now
+          const done = cur?.value?.state === "done"
+          return { won: false, state: done ? "done" : "working", by: cur?.by ?? null, result: done ? cur.value.result ?? null : null }
+        }
+      }
+      const ctl = new AbortController()
+      let ended = false, timer = null, last = Date.now(), queue = Promise.resolve()
+      const step = fn => (queue = queue.then(fn, fn))
+      const lose = why => {
+        ended = true
+        clearTimeout(timer)
+        ctl.abort(new KvError(0, "claim_lost", `Lost the claim on ${key}: ${why}`))
+      }
+      const renew = () => step(async () => {
+        if (ended) return
+        try {
+          ({ version } = await area.set(key, { state: "working" }, { ifVersion: version, ttl }))
+          last = Date.now()
+        } catch (err) {
+          if (err.code === "version_conflict" || err.code === "not_found") return lose("someone else changed or deleted it")
+          if (Date.now() - last > ms) return lose(err.message)
+        }
+        if (!ended) timer = setTimeout(renew, ms / 3)
+      })
+      timer = setTimeout(renew, ms / 3)
+      const finish = fn => {
+        clearTimeout(timer)
+        return step(async () => {
+          if (ctl.signal.aborted) throw ctl.signal.reason
+          if (ended) return
+          ended = true
+          clearTimeout(timer)
+          await fn()
+        })
+      }
+      return {
+        won: true,
+        signal: ctl.signal,
+        done: result => finish(() => area.set(key, result === undefined ? { state: "done" } : { state: "done", result }, { ifVersion: version })),
+        release: () => finish(() => area.delete(key, { ifVersion: version })),
+      }
     },
 
     // Owners: change { anyone, inviters }; either may be left out. Resolves
@@ -1297,6 +1408,18 @@ function inviteNotice(me, hook) {
   import(new URL("./ui.js", import.meta.url).href)
     .then(ui => ui.inviteNotice(n, text))
     .catch(err => console.warn("cubby: no invite notice:", err))
+}
+
+// Tells someone on a page why this browser can't get in: the server takes
+// new people only by invite, or the enrollment link didn't work. Once per
+// page. Hide it with cubby-notice { display: none } to show your own.
+let enrollShown = false
+function enrollNotice(code) {
+  if (enrollShown || typeof document === "undefined") return
+  enrollShown = true
+  import(new URL("./ui.js", import.meta.url).href)
+    .then(ui => ui.enrollNotice(code))
+    .catch(err => console.warn("cubby: no enroll notice:", err))
 }
 
 function makeAccess(a) {

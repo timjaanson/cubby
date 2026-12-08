@@ -119,3 +119,15 @@ export function inviteNotice(n, text) {
   if (text) ({ title = title, text: body = body } = text)
   return notice({ title, text: body, persist: n.access === "none" })
 }
+
+const ENROLL = {
+  enroll_required: ["This browser isn't set up here yet", "This server lets people in by invite only. Open an invite link someone sent you, or a device link from a device where you already use it."],
+  enroll_code_invalid: ["This sign-up link doesn't work", "It was already used or has expired. Ask for a new one."],
+}
+
+// The notice kv.js shows when a new device can't register: code is
+// enroll_required or enroll_code_invalid.
+export function enrollNotice(code) {
+  const [title, text] = ENROLL[code] || ENROLL.enroll_required
+  return notice({ title, text, persist: true })
+}

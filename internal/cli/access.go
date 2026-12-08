@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/timjaanson/cubby/internal/auth"
 	"net/url"
 	"os"
 	"strconv"
@@ -90,26 +91,74 @@ func fmtTime(ms *int64) string {
 }
 
 func (c *client) join(f *flags) error {
+	if len(f.args) == 1 {
+		if code := enrollArg(f.args[0]); code != "" {
+			return c.enroll(code)
+		}
+	}
 	var space, invite string
 	switch len(f.args) {
 	case 1:
 		if space, invite = linkParts(f.args[0]); space == "" || invite == "" {
-			return usageCli("join takes an invite link (with #space=...&invite=...), or a space and an invite")
+			return usageCli("join takes an invite link (with #space=...&invite=...), a space and an invite, or an enrollment code")
 		}
 	case 2:
 		space, invite = f.args[0], f.args[1]
 	default:
-		return usageCli("join takes an invite link, or a space and an invite")
+		return usageCli("join takes an invite link, a space and an invite, or an enrollment code")
 	}
 	space, err := spaceArg(space)
 	if err != nil {
 		return err
+	}
+	// A CLI without a device yet comes in through the invite, which an
+	// invite-only server needs.
+	if c.apiKey == "" && c.signer == nil {
+		s, err := auth.NewSigner()
+		if err != nil {
+			return err
+		}
+		if err := c.register(s, map[string]string{"space": space, "invite": invite}); err != nil {
+			return err
+		}
 	}
 	var out struct{ ID, Access string }
 	if err := c.call("POST", "/v1/"+space+"/join", map[string]string{"invite": invite}, 200, &out); err != nil {
 		return err
 	}
 	fmt.Println(out.Access)
+	return nil
+}
+
+// enrollArg is the enrollment code in an argument: enr_... itself, or a
+// link with #enroll=... in it.
+func enrollArg(s string) string {
+	if strings.HasPrefix(s, "enr_") {
+		return s
+	}
+	if _, frag, ok := strings.Cut(s, "#"); ok {
+		if q, err := url.ParseQuery(frag); err == nil {
+			return q.Get("enroll")
+		}
+	}
+	return ""
+}
+
+// enroll makes this CLI a new visitor with an enrollment code and prints
+// its ID.
+func (c *client) enroll(code string) error {
+	if c.apiKey != "" || c.signer != nil {
+		id, _ := c.visitorID()
+		return &cliError{code: 5, err: "already_registered", msg: "this CLI already is visitor " + id + " on " + c.server + "; an enrollment code makes a new one. Give it to the new device instead."}
+	}
+	s, err := auth.NewSigner()
+	if err != nil {
+		return err
+	}
+	if err := c.register(s, map[string]string{"enroll": code}); err != nil {
+		return err
+	}
+	fmt.Println(c.dc.Visitor)
 	return nil
 }
 

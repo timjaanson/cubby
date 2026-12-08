@@ -14,6 +14,7 @@ import (
 
 func TestCLISeriesRange(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -85,6 +86,7 @@ func TestCLISeriesRange(t *testing.T) {
 
 func TestCLINewSlugifies(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)
@@ -112,6 +114,7 @@ func TestCLINewSlugifies(t *testing.T) {
 
 func TestCLIOwnerInvite(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	st, err := store.Open(cfg)

@@ -69,6 +69,30 @@ CREATE TABLE IF NOT EXISTS visitor_spaces (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS visitor_spaces_by_space ON visitor_spaces (space);
 CREATE INDEX IF NOT EXISTS visitor_spaces_by_changed ON visitor_spaces (visitor, changed DESC, space) WHERE changed IS NOT NULL;
+-- How each visitor got in: through a space invite (by is who minted it),
+-- an admin enrollment code, or open registration. Kept after the visitor
+-- is gone, so a chain still reads through them. Visitors from before
+-- v0.26 have no row.
+CREATE TABLE IF NOT EXISTS enrollments (
+  visitor    TEXT PRIMARY KEY,
+  via        TEXT NOT NULL,                -- invite, code, open
+  by         TEXT,                         -- the inviting visitor, for via invite
+  space      TEXT,
+  invite     TEXT,                         -- the invite's ID
+  code       TEXT,                         -- the enrollment code's ID
+  created_at INTEGER NOT NULL              -- ms
+);
+CREATE INDEX IF NOT EXISTS enrollments_by ON enrollments (by) WHERE by IS NOT NULL;
+-- One-use codes from cubby admin enroll that make a new visitor.
+CREATE TABLE IF NOT EXISTS enroll_codes (
+  id         TEXT PRIMARY KEY,             -- ec_ + 8 base32
+  hash       TEXT NOT NULL UNIQUE,         -- SHA-256 of the enr_ code
+  label      TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,             -- ms
+  expires    INTEGER NOT NULL,             -- ms
+  used_at    INTEGER,                      -- ms
+  visitor    TEXT                          -- who it made
+);
 CREATE TABLE IF NOT EXISTS graveyard (
   name TEXT PRIMARY KEY,
   seq  INTEGER NOT NULL

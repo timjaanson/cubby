@@ -28,6 +28,7 @@ type tc struct {
 // newTest starts a server with the default config, changed by each fn.
 func newTest(t *testing.T, fns ...func(*config.Config)) *tc {
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen // most tests register freely; enroll tests set invite
 	for _, fn := range fns {
 		fn(cfg)
 	}

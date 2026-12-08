@@ -81,7 +81,7 @@ func exitFor(code string, status int) int {
 		return 1
 	case "version_conflict", "too_late":
 		return 2
-	case "no_access", "owner_only", "not_yours", "invite_invalid", "missing_token", "unknown_key", "bad_token", "bad_signature", "token_expired", "token_not_yet_valid", "wrong_audience", "invalid_api_key", "api_key_not_allowed", "api_key_space", "banned":
+	case "no_access", "owner_only", "not_yours", "invite_invalid", "missing_token", "unknown_key", "bad_token", "bad_signature", "token_expired", "token_not_yet_valid", "wrong_audience", "invalid_api_key", "api_key_not_allowed", "api_key_space", "banned", "enroll_required", "enroll_code_invalid":
 		return 3
 	case "rate_limited", "stored_limit", "space_limit", "too_many_watches", "visitor_quota_exceeded", "space_quota_exceeded", "server_full":
 		return 4
@@ -125,13 +125,19 @@ func (c *client) ensureDevice() error {
 	if err != nil {
 		return err
 	}
-	return c.register(s)
+	return c.register(s, nil)
 }
 
 // register makes s a new visitor's first device on the server and saves it.
-func (c *client) register(s *auth.Signer) error {
+// with adds an invite ({"space", "invite"}) or enrollment code ({"enroll"}),
+// which an invite-only server needs.
+func (c *client) register(s *auth.Signer, with map[string]string) error {
 	host, _ := os.Hostname()
-	body, _ := json.Marshal(map[string]string{"label": strings.TrimSpace("cubby CLI on " + firstNonEmpty(host, runtime.GOOS))})
+	in := map[string]string{"label": strings.TrimSpace("cubby CLI on " + firstNonEmpty(host, runtime.GOOS))}
+	for k, v := range with {
+		in[k] = v
+	}
+	body, _ := json.Marshal(in)
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+s.TokenAt(c.origin(), time.Now().Add(c.skew), 5*time.Minute, true))
 	resp, b, err := c.raw("POST", "/v1/visitors", body, h)
@@ -256,7 +262,7 @@ func (c *client) do(method, path string, body []byte, o reqOpts) (*http.Response
 			case e.Error == "unknown_key" && c.signer != nil && !c.envKey:
 				retried = true
 				fmt.Fprintf(os.Stderr, "cubby: this CLI's device was signed out on %s; registering its key again as a new visitor\n", c.server)
-				if err := c.register(c.signer); err != nil {
+				if err := c.register(c.signer, nil); err != nil {
 					return nil, nil, err
 				}
 				continue

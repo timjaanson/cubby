@@ -149,6 +149,7 @@ func FuzzRoute(f *testing.F) {
 		f.Add("GET", s)
 	}
 	cfg := config.Default()
+	cfg.Server.Enroll = config.EnrollOpen
 	cfg.Server.DataDir = f.TempDir()
 	cfg.Server.RateLimits = new(bool)
 	store, err := store.Open(cfg)

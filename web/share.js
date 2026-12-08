@@ -1,6 +1,7 @@
 // cubby share panel. A custom element that gives a space's owners invite
 // links, a QR code, the member list with each person's level, who can see
-// the space, and a backup key for getting back in. Members who may invite get
+// the space, a link that opens the page as you on another device, and a
+// backup key for getting back in. Members who may invite get
 // invite links; other members can see a "shared with you" line; everyone else
 // sees nothing.
 //
@@ -344,6 +345,7 @@ class CubbyShare extends Base {
         this._invite(db, render, a.access),
         this._people(db, invites, members, render, owner, a.id),
         owner ? this._visibility(db, a.settings, render, focus !== "backup") : null,
+        this._device(),
       ].filter(Boolean)) // replaceChildren would print null as text
     }
     await render()
@@ -371,6 +373,39 @@ class CubbyShare extends Base {
           h("a", { href: file, download: "cubby-backup-key.json", className: "button" }, "Download"),
         ),
       )
+    }
+    intro()
+    return box
+  }
+
+  // A pairing link to this page: opened on a phone or another computer, it
+  // makes that browser this visitor, with every space. The way in for your
+  // own new devices, also on a server that lets new people in only by invite.
+  _device() {
+    const box = h("section")
+    const intro = () => box.replaceChildren(
+      h("h3", {}, "Your other devices"),
+      h("p", { className: "muted" }, "Open this page as you on a phone or another computer, with all your spaces."),
+      h("div", { className: "row" }, h("button", { onclick: make }, "Link a device")),
+    )
+    const make = async () => {
+      const server = this.getAttribute("server") || undefined
+      const p = await visitor(server ? { server } : {}).pair({ base: this.getAttribute("base") || undefined })
+      const qr = h("div", { className: "qr" })
+      qr.innerHTML = qrSvg(p.url)
+      const status = h("p", { className: "muted" }, `Open it on the other device within 10 minutes. It works once. Code ${p.display}.`)
+      box.replaceChildren(
+        h("h3", {}, "Your other devices"),
+        h("input", { type: "text", readOnly: true, className: "link", value: p.url, "aria-label": "Device link" }),
+        h("div", { className: "row" },
+          h("button", { onclick: e => { navigator.clipboard?.writeText(p.url); e.target.textContent = "Copied" } }, "Copy"),
+          h("button", { onclick: () => p.cancel().catch(() => {}) }, "Cancel"),
+        ),
+        qr,
+        status,
+      )
+      p.done.then(({ device }) => { status.textContent = `Linked ${device.label || "a device"}.` },
+        err => { status.textContent = err.code === "pairing_code_cancelled" ? "Cancelled." : "This link expired. Make a new one." })
     }
     intro()
     return box

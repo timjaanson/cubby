@@ -23,6 +23,7 @@ var (
 	// API key for tools that can't sign tokens.
 	InviteRe = regexp.MustCompile(`^inv_[A-Za-z0-9_-]{43}$`)
 	APIKeyRe = regexp.MustCompile(`^cubby_[A-Za-z0-9_-]{43}$`)
+	EnrollRe = regexp.MustCompile(`^enr_[A-Za-z0-9_-]{43}$`)
 	// A device ID is its key's JWK thumbprint: SHA-256, base64url.
 	deviceIDRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	inviteIDRe  = regexp.MustCompile(`^i_[a-z2-7]{8}$`)
@@ -170,6 +171,9 @@ func NewGrantID() string  { return shortID("g_") }
 // server-wide, and their tables' primary keys catch the rare repeat.
 func NewPairingID() string { return shortID("pc_") }
 func NewAPIKeyID() string  { return shortID("ak_") }
+
+// NewEnrollCodeID names an admin enrollment code.
+func NewEnrollCodeID() string { return shortID("ec_") }
 
 func ValidDeviceID(id string) bool  { return deviceIDRe.MatchString(id) }
 func ValidInviteID(id string) bool  { return inviteIDRe.MatchString(id) }

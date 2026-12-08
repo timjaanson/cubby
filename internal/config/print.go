@@ -34,6 +34,8 @@ func (c *Config) TOML(def *Config, dataDirNote string) string {
 		w.comment("Unset, it's the origin each request came in on: Host, or X-Forwarded-Host and -Proto from a trusted proxy.")
 		w.line(`# public_url = "https://cubby.example.com"`)
 	}
+	w.set("enroll", quote(c.Server.Enroll), quote(def.Server.Enroll),
+		`Who may become a visitor: "invite" takes a space invite or an enrollment code (cubby admin enroll), "open" anyone.`)
 	w.set("trusted_proxies", list(c.Server.TrustedProxies), list(def.Server.TrustedProxies),
 		"Proxies whose X-Forwarded-For header to believe for the client's IP.")
 	w.set("rate_limits", strconv.FormatBool(c.RateLimitsOn()), strconv.FormatBool(def.RateLimitsOn()),
@@ -45,7 +47,7 @@ func (c *Config) TOML(def *Config, dataDirNote string) string {
 	w.set("visitor_idle_ttl", dur(c.Retention.VisitorIdleTTL), dur(def.Retention.VisitorIdleTTL),
 		"Forget visitors idle this long. Their by/ keys become tombstones.")
 	w.set("empty_visitor_idle_ttl", dur(c.Retention.EmptyVisitorIdleTTL), dur(def.Retention.EmptyVisitorIdleTTL),
-		"Forget visitors who never stored anything after this long.")
+		"Forget visitors who never stored anything after this long. With enroll = \"invite\", visitor_idle_ttl applies instead.")
 	w.set("tombstone_ttl", dur(c.Retention.TombstoneTTL), dur(def.Retention.TombstoneTTL),
 		"Keep records of deleted keys this long, so watchers catching up still see the delete.")
 
