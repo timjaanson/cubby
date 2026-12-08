@@ -28,7 +28,6 @@ type tc struct {
 // newTest starts a server with the default config, changed by each fn.
 func newTest(t *testing.T, fns ...func(*config.Config)) *tc {
 	cfg := config.Default()
-	cfg.Server.Create = config.CreateAnyone // most tests create spaces freely; creator tests set invited
 	for _, fn := range fns {
 		fn(cfg)
 	}

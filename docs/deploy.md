@@ -11,7 +11,7 @@ cubby serve --listen 127.0.0.1:28229                # behind a proxy
 
 It needs no config file, creates its data directory on first start and logs one line per request (`--quiet` stops that). `cubby help serve` shows the data directory it would use.
 
-By default only creators create spaces: anyone can read and write where a space allows, but knowing the API isn't enough to create one. You choose the creators. The first one comes with an enrollment code:
+By default every visitor may create spaces and publish sites. On a server open to the internet you may want `create = "creators"` in `[server]`: then anyone still reads and writes where a space allows, but only creators you choose create spaces and publish sites. The first one comes with an enrollment code:
 
 ```sh
 cubby admin enroll --label tj            # prints enr_..., one use, 7 days (--ttl 30m to 400d)
@@ -19,7 +19,7 @@ cubby join enr_...                       # on their machine (CLI)
 # or in a browser: any page that loads kv.js from this server, opened with #enroll=enr_... in its address
 ```
 
-Their paired devices are the same visitor. Anyone else they invite joins that space as a guest; to let someone create spaces, send them a code or run `cubby admin creator add u_...`. `create = "anyone"` in `[server]` lets every visitor create spaces.
+Their paired devices are the same visitor. Anyone else they invite joins that space as a guest; to let someone create spaces, send them a code or run `cubby admin creator add u_...`.
 
 ## Configuration
 
@@ -31,7 +31,7 @@ cubby serve --config cubby.toml
 cubby config --config cubby.toml         # what serve would use, without starting
 ```
 
-Settings worth knowing: `create` (`"creators"` or `"anyone"`), `sites` (static sites under `/s/{space}/`, on by default; `max_site_bytes` 500 MB and `max_site_files` 10000 in `[limits]`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
+Settings worth knowing: `create` (`"anyone"`, the default, or `"creators"`), `sites` (static sites under `/s/{space}/`, on by default; `max_site_bytes` 500 MB and `max_site_files` 10000 in `[limits]`), `public_url` (the origin tokens are signed for; set it behind a proxy), `trusted_proxies` (whose `X-Forwarded-*` to believe), the `[limits]` and `[retention]` sections, and `[spaces.NAME]` to pin a space with its own limits.
 
 Retention by default: a space nobody read, watched or wrote for 400 days is deleted (pinned spaces stay). A visitor unseen for 400 days is forgotten with their `by/` keys. A guest who never stored anything goes after 30 days. Key and point `ttl` goes up to 400 days. Deletes are kept 7 days for watchers catching up.
 

@@ -2,7 +2,7 @@
 // browser's createSpace() is refused with a notice, #enroll= lets the same
 // visitor start spaces, and the share panel's "Link a device" link makes
 // another browser that visitor. Run against a fresh local server on 28991
-// with the default create = "creators", the code put in:
+// with [server] create = "creators", the code put in:
 // code=$(cubby admin enroll --data DIR) && sed "s/ENROLL_CODE/$code/" tools/jstest/enroll.browser.js > /tmp/enroll.js
 // playwright-cli -s=enroll open && playwright-cli -s=enroll run-code --filename=/tmp/enroll.js
 async page => {

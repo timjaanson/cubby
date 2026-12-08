@@ -18,7 +18,7 @@ payload {"aud": "https://cubby.example.com", "iat": 1794787200, "exp": 179479080
 
 **Registering.** The first request from a new key is `POST /v1/visitors`, signed by that key with the public JWK in the header as `jwk` (as ACME does), with an optional body `{"label": "Firefox on Linux"}`. It answers 201 `{"id": "u_...", "device": "<kid>"}`, or 200 if the key is already registered.
 
-The answer also has `creator`: whether this visitor may create spaces (`POST /v1/spaces`). By default only creators may, else 403 `create_not_allowed`; the operator makes them (`cubby admin creator add`, or an enrollment code). `create = "anyone"` in the server config lets every visitor create spaces. `{"enroll": "enr_..."}` in the body uses a one-use code from `cubby admin enroll`, on registering or from a key that already is a device (200). A wrong, used or expired one is 404 `enroll_code_invalid`; a visitor that already is a creator leaves the code unused.
+The answer also has `creator`: whether this visitor may create spaces (`POST /v1/spaces`). By default every visitor may. With `create = "creators"` in the server config only creators may, else 403 `create_not_allowed`; the operator makes them (`cubby admin creator add`, or an enrollment code). `{"enroll": "enr_..."}` in the body uses a one-use code from `cubby admin enroll`, on registering or from a key that already is a device (200). A wrong, used or expired one is 404 `enroll_code_invalid`; a visitor that already is a creator leaves the code unused.
 
 **Sending.** `Authorization: Bearer <jwt>` on any request, or `?token=<jwt>` on reads (which avoids a CORS preflight). On a WebSocket, the first message is `{"op": "auth", "token": "<jwt>"}`.
 

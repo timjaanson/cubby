@@ -111,8 +111,8 @@ type Config struct {
 		TrustedProxies []string `toml:"trusted_proxies"`
 		RateLimits     *bool    `toml:"rate_limits"`
 		PublicURL      string   `toml:"public_url"`
-		// Create says who may create spaces: "creators" (default) is visitors
-		// the operator made creators, "anyone" is anyone.
+		// Create says who may create spaces: "anyone" (default) is anyone,
+		// "creators" is visitors the operator made creators.
 		Create string `toml:"create"`
 		// Sites turns on static sites under /s/{space}/.
 		Sites bool `toml:"sites"`
@@ -164,7 +164,7 @@ func Default() *Config {
 	c := &Config{}
 	c.Server.Listen = DefaultListen
 	c.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
-	c.Server.Create = CreateCreators
+	c.Server.Create = CreateAnyone
 	c.Server.Sites = true
 	c.Retention.VisitorIdleTTL = Duration(400 * 24 * time.Hour)
 	c.Retention.EmptyVisitorIdleTTL = Duration(30 * 24 * time.Hour)

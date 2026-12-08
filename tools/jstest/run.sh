@@ -18,11 +18,10 @@ pid= pid2=
 trap 'kill $pid $pid2 2>/dev/null; rm -rf "$tmp"' EXIT
 (cd ../.. && go build -o "$tmp/cubby" .)
 port=28990
-# Every check makes its own visitors, more than the default limit per address,
-# and they start spaces without invites, so this server lets anyone.
-# enroll.test.mjs gets one with the default, on the port below (28991 is
-# for the browser checks).
-printf '[server]\ncreate = "anyone"\n[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/cubby.toml"
+# Every check makes its own visitors, more than the default limit per address.
+# enroll.test.mjs gets a server with create = "creators", on the port below
+# (28991 is for the browser checks).
+printf '[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/cubby.toml"
 "$tmp/cubby" serve --listen $port --data "$tmp/data" --config "$tmp/cubby.toml" --quiet &
 pid=$!
 sleep 1
@@ -37,7 +36,7 @@ S=$S MOD="$tmp/kv.mjs" node inbox.test.mjs
 S=$S MOD="$tmp/kv.mjs" node devices.test.mjs
 S=$S MOD="$tmp/kv.mjs" node spaces.test.mjs
 MOD="$tmp/share.mjs" node qr.test.mjs
-printf '[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/invite.toml"
+printf '[server]\ncreate = "creators"\n[limits]\nvisitors_per_ip_per_hour = 1000\n' > "$tmp/invite.toml"
 "$tmp/cubby" serve --listen $((port - 1)) --data "$tmp/data2" --config "$tmp/invite.toml" --quiet &
 pid2=$!
 sleep 1

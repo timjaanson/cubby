@@ -12,7 +12,7 @@ space                 notes-cedar-pilot-mango-frost    owners, settings, invites
 ```
 
 - A **visitor** is an anonymous identity (`u_...`). A visitor has one or more **devices**, each a key pair. The private key never leaves the device; requests carry a token signed with it that lasts at most an hour.
-- Anyone can read and write where a space allows. **Creating a space** is different: by default only **creators** may, visitors the server's operator chose. Everyone else is a guest: they join spaces by invite and write where their level allows, but can't create one. An invite never makes someone a creator. Paired devices are the same visitor. See [New devices](#new-devices).
+- Anyone can read and write where a space allows. **Creating a space** is open to every visitor by default. A server with `create = "creators"` lets only **creators** do it, visitors the server's operator chose. Everyone else is a guest: they join spaces by invite and write where their level allows, but can't create one. An invite never makes someone a creator. Paired devices are the same visitor. See [New devices](#new-devices).
 - Everyone in a space has one **level**:
 
 | Level | May |
@@ -111,7 +111,7 @@ await you.id()                                   // your visitor ID, made if thi
 
 ### New devices
 
-A browser that has never been here is a guest: it reads and writes wherever a space's `anyone` allows, redeems invite links, and votes in a poll from a bare link. What it can't do on a default server is create a space: `createSpace()` answers 403 `create_not_allowed`, and kv.js shows a [notice](#page-notices). This hits a creator the moment they open their page on a phone or a second computer. A page that creates spaces gives their new browser a way to be them:
+A browser that has never been here is a guest: it reads and writes wherever a space's `anyone` allows, redeems invite links, and votes in a poll from a bare link. What it can't do on a server with `create = "creators"` is create a space: `createSpace()` answers 403 `create_not_allowed`, and kv.js shows a [notice](#page-notices). This hits a creator the moment they open their page on a phone or a second computer. A page that creates spaces gives their new browser a way to be them:
 
 | Who is opening it | Way in | What the page needs |
 |---|---|---|

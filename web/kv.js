@@ -40,7 +40,7 @@
 // visitor().spaces().
 //
 // Creating spaces: anyone reads and writes where a space allows, but a
-// server may let only creators create spaces (the default): visitors its
+// server may let only creators create spaces (create = "creators"): visitors its
 // operator chose. Everyone else gets create_not_allowed from createSpace()
 // and a notice explains. A creator's new browser becomes them through a
 // device link from their other device (#pair=..., from visitor().pair() or

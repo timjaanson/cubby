@@ -35,7 +35,7 @@ func (c *Config) TOML(def *Config, dataDirNote string) string {
 		w.line(`# public_url = "https://cubby.example.com"`)
 	}
 	w.set("create", quote(c.Server.Create), quote(def.Server.Create),
-		`Who may create spaces: "creators" is visitors you made creators (cubby admin creator, or a code from cubby admin enroll), "anyone" is anyone.`)
+		`Who may create spaces and publish sites: "anyone" is every visitor, "creators" is only visitors you made creators (cubby admin creator, or a code from cubby admin enroll).`)
 	w.set("sites", strconv.FormatBool(c.Server.Sites), strconv.FormatBool(def.Server.Sites),
 		"Serve static sites: a space's owners who may create spaces deploy files, served at /s/{space}/.")
 	w.set("trusted_proxies", list(c.Server.TrustedProxies), list(def.Server.TrustedProxies),
