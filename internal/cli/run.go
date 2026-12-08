@@ -59,7 +59,7 @@ Paths mirror the URL after /v1/:
   poll-cedar-pilot-mango/to/me/draft         poll-cedar-pilot-mango/to/owners/answer
   'poll-cedar-pilot-mango/inbox/*/answer'    'poll-cedar-pilot-mango/inbox/owners/*/answer'
 
-Durations (--ttl) are seconds or 90s, 10m, 12h, 14d. Times are ms since 1970; --since,
+Durations (--ttl) are seconds or 90s, 1h30m, 14d, 1d12h. Times are ms since 1970; --since,
 --before and --t also take a duration meaning that long ago.
 
 Run 'cubby help <command>' for flags, or see the README.

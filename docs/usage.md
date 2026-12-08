@@ -28,7 +28,7 @@ space                 notes-cedar-pilot-mango-frost    owners, settings, invites
 - Keys are up to 128 of `A-Z a-z 0-9 . _ : -`. Group with dots (`msg.1791449600123`) and select with a trailing `*` (`msg.*`).
 - Values are UTF-8 text up to 512 KB. Valid JSON comes back as JSON, anything else as text, byte for byte.
 - Every write gets a version. `ifVersion: N` writes only if the key is still at N, `0` only if it doesn't exist.
-- A time is ms since 1970. A duration (`ttl`) is seconds or `"90s"`, `"10m"`, `"12h"`, `"14d"`. Anything that ends takes `ttl` and reports `expires`.
+- A time is ms since 1970. A duration (`ttl`) is seconds or Go-style units with days, largest first: `"90s"`, `"1h30m"`, `"14d"`, `"1d12h"`. Anything that ends takes `ttl` and reports `expires`.
 - The server operator can read everything. Private means invited people only, not a password vault.
 
 ## Choosing for the user

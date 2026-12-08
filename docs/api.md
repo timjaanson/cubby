@@ -36,7 +36,7 @@ Examples that mint tokens with jose, PyJWT and openssl are in `tools/interop/`.
 
 ## Conventions
 
-- A **time** is milliseconds since 1970. A **duration** is whole seconds, or a string `"90s"`, `"10m"`, `"12h"`, `"14d"`.
+- A **time** is milliseconds since 1970. A **duration** is whole seconds, or a string of whole-number units, largest first: `"90s"`, `"1h30m"`, `"14d"`, `"1d12h"`.
 - `ttl` is how long something lives, wherever something ends: keys, series points, invites, the access an invite gives (`accessTtl`), member levels, bans, API keys, pairing codes. `null` means no end where that's allowed. Answers say when it ends as `expires` (a time, or `null`).
 - A paged read takes `limit`, `order=asc|desc` and `after`, and answers `{"items": [...], "next"}`. Pass `next` back as `after` for the following page; `null` means there's no more. `next` is opaque. Key lists, series and your spaces work this way.
 - Order: what's sorted by time comes newest first (series, your spaces), what's sorted by name A to Z (key lists). `order` turns either around. Streams deliver in the order things happened.

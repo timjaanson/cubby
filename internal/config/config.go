@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func parseSize(s string) (int64, error) {
 }
 
 // TTL reads a duration from a JSON body: whole seconds, or a string like
-// "90s", "10m", "12h" or "14d". Zero and negative durations are refused.
+// "90s", "1h30m" or "14d". Zero and negative durations are refused.
 func TTL(raw json.RawMessage) (time.Duration, error) {
 	var n int64
 	if json.Unmarshal(raw, &n) == nil {
@@ -64,44 +65,36 @@ func TTL(raw json.RawMessage) (time.Duration, error) {
 	}
 	var s string
 	if json.Unmarshal(raw, &s) != nil {
-		return 0, fmt.Errorf(`a duration is seconds or a string like "90s", "10m", "12h" or "14d"`)
+		return 0, fmt.Errorf(`a duration is seconds or a string like "90s", "1h30m" or "14d"`)
 	}
 	return ParseDuration(s)
 }
 
-// ParseDuration reads whole seconds ("3600") or "90s", "10m", "12h", "14d".
-// Units don't mix, so there's one way to write each value's meaning.
+// durationRe is Go's duration syntax with days and whole numbers only,
+// largest unit first: "90s", "10m", "1h30m", "14d", "1d12h".
+var durationRe = regexp.MustCompile(`^(?:(\d{1,9})d)?(?:(\d{1,9})h)?(?:(\d{1,9})m)?(?:(\d{1,9})s)?$`)
+
+// ParseDuration reads whole seconds ("3600") or durationRe's form.
 func ParseDuration(s string) (time.Duration, error) {
-	bad := fmt.Errorf(`%q isn't a duration: give seconds or a string like "90s", "10m", "12h" or "14d"`, s)
-	if s == "" {
-		return 0, bad
-	}
-	unit := time.Second
-	num := s
-	switch s[len(s)-1] {
-	case 's':
-		num = s[:len(s)-1]
-	case 'm':
-		unit, num = time.Minute, s[:len(s)-1]
-	case 'h':
-		unit, num = time.Hour, s[:len(s)-1]
-	case 'd':
-		unit, num = 24*time.Hour, s[:len(s)-1]
-	}
-	if num == "" || len(num) > 12 {
-		return 0, bad
-	}
-	var v int64
-	for _, c := range num {
-		if c < '0' || c > '9' {
-			return 0, bad
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && len(s) <= 12 {
+		if n <= 0 {
+			return 0, fmt.Errorf("a duration is positive")
 		}
-		v = v*10 + int64(c-'0')
+		return time.Duration(n) * time.Second, nil
 	}
-	if v <= 0 {
+	m := durationRe.FindStringSubmatch(s)
+	if s == "" || m == nil {
+		return 0, fmt.Errorf(`%q isn't a duration: give seconds or a string like "90s", "1h30m" or "14d"`, s)
+	}
+	var d time.Duration
+	for i, unit := range []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second} {
+		n, _ := strconv.ParseInt(m[i+1], 10, 64)
+		d += time.Duration(n) * unit
+	}
+	if d <= 0 {
 		return 0, fmt.Errorf("a duration is positive")
 	}
-	return time.Duration(v) * unit, nil
+	return d, nil
 }
 
 type PinnedSpace struct {

@@ -96,7 +96,7 @@ func (s *Server) parseTTL(r *http.Request) (int64, error) {
 	d, err := config.ParseDuration(r.URL.Query().Get("ttl"))
 	n := int64(d / time.Second)
 	if err != nil || n < int64(s.cfg.Limits.TTLMinSeconds) || n > int64(s.cfg.Limits.TTLMaxSeconds) {
-		return 0, apierr.BadParam("ttl", fmt.Sprintf(`ttl is %d to %d seconds, as seconds or a string like "90s", "10m", "12h" or "14d".`, s.cfg.Limits.TTLMinSeconds, s.cfg.Limits.TTLMaxSeconds))
+		return 0, apierr.BadParam("ttl", fmt.Sprintf(`ttl is %d to %d seconds, as seconds or a string like "90s", "1h30m" or "14d".`, s.cfg.Limits.TTLMinSeconds, s.cfg.Limits.TTLMaxSeconds))
 	}
 	return n, nil
 }

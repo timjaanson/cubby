@@ -78,7 +78,7 @@
 //   db.presence("here", { value: { name } })     // .peers, .onJoin, .onLeave
 //
 // Units: a time is ms since 1970 (or a Date); a duration (ttl, interval) is
-// seconds or a string like "90s", "10m", "12h", "14d".
+// seconds or a string like "90s", "1h30m", "14d", "1d12h".
 //
 // Never put an invite (inv_...), API key (cubby_...) or backup key in page source:
 // anyone who loads the page could use it. Invite links are for sending to people.
@@ -1316,12 +1316,15 @@ function timeMs(v) {
   return v instanceof Date ? v.getTime() : v
 }
 
-// A duration in ms, from seconds or "90s", "10m", "12h", "14d".
+// A duration in ms, from seconds or Go's form with days, whole numbers,
+// largest unit first: "90s", "1h30m", "14d", "1d12h". The server reads
+// the same.
 function durationMs(v, name) {
   if (typeof v === "number" && v > 0) return v * 1000
-  const m = typeof v === "string" && /^(\d+)([smhd]?)$/.exec(v)
-  if (m && Number(m[1]) > 0) return Number(m[1]) * { "": 1, s: 1, m: 60, h: 3600, d: 86400 }[m[2]] * 1000
-  throw new KvError(0, "invalid_option", `${name} is a duration: seconds, or a string like "90s", "10m", "12h" or "14d".`)
+  const m = typeof v === "string" && (/^(\d+)$/.exec(v) ? [v, , , , v] : /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(v))
+  const ms = m && v !== "" ? ((+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0)) * 1000 : 0
+  if (ms > 0) return ms
+  throw new KvError(0, "invalid_option", `${name} is a duration: seconds, or a string like "90s", "1h30m" or "14d".`)
 }
 
 // Query parameters of a write, times as ms.
