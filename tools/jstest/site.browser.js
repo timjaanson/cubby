@@ -1,6 +1,6 @@
 // A deployed site in a real browser: relative assets load, and kv() with no
-// space opens the site's own space. Needs a local server on 28991 with
-// and a site deployed from a folder with
+// space opens the site's own space. Needs a local server on 28991 with the
+// default config and a site deployed from a folder with
 //   index.html: <p id="out">loading</p><script type="module" src="./app.js"></script>
 //   app.js:     import { kv } from "../../kv.js"; const db = kv()
 //               await db.shared.set("hello", "from " + location.pathname)
